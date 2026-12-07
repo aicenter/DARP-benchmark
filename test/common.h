@@ -34,7 +34,7 @@
 #include "../src/common.h"
 #include "../src/solver/IH/IH_vehicle_plan_builder.h"
 #include "../src/Solution.h"
-#include "../src/resources.h"
+#include <future-config/resources.h>
 
 namespace fs = std::filesystem;
 

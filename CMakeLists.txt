@@ -93,7 +93,6 @@ add_library(DARP_benchmark_lib
 	src/DARP_instance.cpp
 	src/inout.cpp
 	src/logging.cpp
-	src/resources.cpp
 	src/serialization.cpp
 	src/Vehicle.cpp
 	src/cost/Leg_cost_component.cpp
