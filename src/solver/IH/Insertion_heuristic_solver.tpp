@@ -123,29 +123,18 @@ std::unique_ptr<Solution<N>> Insertion_heuristic_solver<N, A, V, P>::compute(con
 	}
 
 
-	constexpr unsigned int step = 100;
-	const bool show_progress_bar = requests.size() > step * 10;
-
-	std::unique_ptr<indicators::ProgressBar> bar;
-
-	if (show_progress_bar) {
-		bar = std::make_unique<indicators::ProgressBar>(
-			indicators::option::BarWidth{70},
-			indicators::option::PostfixText{"Processing Requests"},
-			indicators::option::MaxProgress{requests.size() / step}
-		);
+	std::optional<Progress_bar> bar;
+	if (requests.size() > 1000) {
+		bar.emplace("Processing requests", requests.size());
 	}
-
-	unsigned int counter = 0;
 
 	for (const Request<N>& request: requests) {
 		process_request(request);
 		assert(fleet_sizing || vehicle_plan_builders.size() <= vehicles.size());
 
-		if (show_progress_bar && (counter % step) == 0) {
+		if (bar) {
 			bar->tick();
 		}
-		++counter;
 	}
 
 	if (min_plan_revenue_repair) {

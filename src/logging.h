@@ -24,7 +24,14 @@
 
 #include <spdlog/spdlog.h>
 #include <filesystem>
+#include <string_view>
 
 namespace fs = std::filesystem;
 
 void set_up_logger(const fs::path& directory_path);
+
+/**
+ * Logs a progress report. If the standard output is a terminal, the progress is displayed there by a progress bar,
+ * so the report is logged to the log file only. Otherwise, it is logged as any other message.
+ */
+void log_progress(std::string_view report);

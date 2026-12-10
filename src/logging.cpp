@@ -21,26 +21,64 @@
  * OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
  * SOFTWARE. */
 #include <filesystem>
-#include "spdlog/sinks/stdout_sinks.h"
+#include <memory>
+#include <mutex>
+#include "spdlog/sinks/base_sink.h"
 #include "spdlog/sinks/basic_file_sink.h"
 
+#include "console.h"
 #include "logging.h"
 
 
+namespace {
+
+/**
+ * Sink that writes to the standard output without breaking a displayed progress bar.
+ */
+class Console_sink final: public spdlog::sinks::base_sink<std::mutex> {
+protected:
+	void sink_it_(const spdlog::details::log_msg& msg) override {
+		spdlog::memory_buf_t formatted;
+		formatter_->format(msg, formatted);
+		console::write_log(std::string_view{formatted.data(), formatted.size()});
+	}
+
+	void flush_() override {
+		console::flush();
+	}
+};
+
+// logger that writes to the log file only
+std::shared_ptr<spdlog::logger> file_logger;
+
+}
+
 
 void set_up_logger(const fs::path& directory_path) {
-	const auto console_sink = std::make_shared<spdlog::sinks::stdout_sink_st>();
+	// the sinks are thread safe, because progress reports are logged from the thread of the progress bar
+	const auto console_sink = std::make_shared<Console_sink>();
 	console_sink->set_level(spdlog::level::info);
 
 	const std::string log_filepath = fmt::format("{}/log.txt", directory_path.string());
-	auto file_sink = std::make_shared<spdlog::sinks::basic_file_sink_st>(log_filepath, true);
+	auto file_sink = std::make_shared<spdlog::sinks::basic_file_sink_mt>(log_filepath, true);
 
 	std::initializer_list<spdlog::sink_ptr> sink_list{console_sink, file_sink};
 	const auto logger = std::make_shared<spdlog::logger>("DARP Benchmark logger", sink_list);
 	logger->set_level(spdlog::level::debug);
 
+	file_logger = std::make_shared<spdlog::logger>("DARP Benchmark logger", file_sink);
+
 	spdlog::set_default_logger(logger);
 	spdlog::flush_every(std::chrono::seconds(3));
 
 	spdlog::info("setting up file logging to {}", log_filepath);
+}
+
+void log_progress(const std::string_view report) {
+	if (!console::is_terminal()) {
+		spdlog::info(report);
+	}
+	else if (file_logger) {
+		file_logger->info(report);
+	}
 }

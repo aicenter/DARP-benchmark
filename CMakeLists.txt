@@ -41,7 +41,7 @@ find_path(P_RANAV_CSV2_INCLUDE_DIRS "csv2/mio.hpp")
 find_package(nanoflann CONFIG REQUIRED) # for KD trees
 find_package(magic_enum CONFIG REQUIRED) # for string to enum conversion
 find_package(Boost CONFIG REQUIRED)
-find_package(indicators CONFIG REQUIRED)
+find_path(BARKEEP_INCLUDE_DIRS "barkeep/barkeep.h" REQUIRED) # for progress bars
 find_package(yaml-cpp CONFIG REQUIRED)
 find_package(HDF5 REQUIRED COMPONENTS C CXX HL)
 find_package(future-config 0.3.0 CONFIG REQUIRED)
@@ -86,6 +86,7 @@ enable_testing()
 # Create library with shared files
 add_library(DARP_benchmark_lib
 	src/common.cpp
+	src/console.cpp
 	src/Coordinate.cpp
 	src/Cordeau_benchmark.cpp
 	src/DARP_benchmark_node.cpp
@@ -93,6 +94,7 @@ add_library(DARP_benchmark_lib
 	src/DARP_instance.cpp
 	src/inout.cpp
 	src/logging.cpp
+	src/progress_bar.cpp
 	src/serialization.cpp
 	src/Vehicle.cpp
 	src/cost/Leg_cost_component.cpp
@@ -107,6 +109,8 @@ target_include_directories(DARP_benchmark_lib
 		${Boost_INCLUDE_DIRS}
 		${P_RANAV_CSV2_INCLUDE_DIRS}
 		${CMAKE_CURRENT_SOURCE_DIR}/fast-cpp-csv-parser
+	PRIVATE
+		${BARKEEP_INCLUDE_DIRS}
 )
 target_link_libraries(DARP_benchmark_lib
 	PUBLIC
@@ -139,7 +143,6 @@ target_link_libraries(DARP-benchmark
 	PRIVATE
 		DARP_benchmark_lib
 		external_solvers
-		indicators::indicators
 )
 
 add_executable(check_triangle_inequality
@@ -148,7 +151,6 @@ add_executable(check_triangle_inequality
 target_link_libraries(check_triangle_inequality
 	PRIVATE
 		DARP_benchmark_lib
-		indicators::indicators
 )
 
 add_library(DARP_benchmark_test_lib
@@ -189,6 +191,7 @@ add_executable(test_run
 	test/IH/IH_SVDARP_test.cpp
 	test/IH/Insertion_heuristic_solver_test.cpp
 	test/Min_revenue_IH_test.cpp
+	test/Progress_bar_test.cpp
 	test/Solution_test.cpp
 	test/Vehicle_plan_test.cpp
 	test/Worst_removal_test.cpp

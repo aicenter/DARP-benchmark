@@ -28,7 +28,6 @@
 #include <thread>
 #include <vector>
 #include <atomic>
-#include <mutex>
 
 #include "progress_bar.h"
 #include "aliases.h"
@@ -62,16 +61,7 @@ int check_triangle_inequality(const std::string& matrix_path) {
 
 	travel_time_type* const dm = data.first.get();
 
-	constexpr unsigned int step = 100;
-
-	indicators::ProgressBar bar{
-		indicators::option::BarWidth{70},
-		indicators::option::PostfixText{"Checking triangle inequality"},
-		indicators::option::MaxProgress{size / step},
-        indicators::option::ShowPercentage{true},
-		indicators::option::ShowElapsedTime{true},
-		indicators::option::ShowRemainingTime{true}
-	};
+	Progress_bar bar{"Checking triangle inequality", size};
 
 	travel_time_type* base = dm;
 	constexpr unsigned block_size = 64;
@@ -87,8 +77,6 @@ int check_triangle_inequality(const std::string& matrix_path) {
 
 	std::atomic<bool> violation_found{false};
 	Violation first_violation{};
-
-	std::mutex progress_mutex;
 
 	const unsigned hw_threads = std::max(1u, std::thread::hardware_concurrency());
 	const unsigned num_threads = std::min(hw_threads, size);
@@ -127,10 +115,7 @@ int check_triangle_inequality(const std::string& matrix_path) {
 				}
 			}
 
-			if ((i % step) == 0) {
-				std::lock_guard<std::mutex> lock(progress_mutex);
-				bar.tick();
-			}
+			bar.tick();
 		}
 	};
 
@@ -149,6 +134,7 @@ int check_triangle_inequality(const std::string& matrix_path) {
 	for (auto& th : threads) {
 		th.join();
 	}
+	bar.finish();
 
 	if (violation_found.load(std::memory_order_relaxed)) {
 		const auto v = first_violation;

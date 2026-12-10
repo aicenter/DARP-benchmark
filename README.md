@@ -32,7 +32,7 @@ The following libraries are required:
 - magic_enum
 - boost-multi-index
 - boost-algorithm
-- indicators
+- barkeep
 - yaml-cpp
 - HDF5 (including the C++ and the high-level API)
 - RapidJSON
@@ -40,7 +40,7 @@ The following libraries are required:
 
 All these can be installed via `vcpkg` with the following command:
 ```bash
-vcpkg install spdlog p-ranav-csv2 nanoflann magic-enum boost-multi-index boost-algorithm indicators yaml-cpp "hdf5[cpp,hl]" rapidjson future-config
+vcpkg install spdlog p-ranav-csv2 nanoflann magic-enum boost-multi-index boost-algorithm barkeep yaml-cpp "hdf5[cpp,hl]" rapidjson future-config
 ```
 
 ## Development version of future-config

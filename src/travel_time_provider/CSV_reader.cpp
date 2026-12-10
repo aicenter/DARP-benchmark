@@ -32,6 +32,7 @@
 #endif
 
 #include "CSV_reader.h"
+#include "../progress_bar.h"
 
 template<typename T>
 T parse_distance(
@@ -88,14 +89,8 @@ std::pair<std::unique_ptr<T[]>, unsigned> read_csv_matrix(const std::string& dm_
 	auto dm = std::make_unique<T[]>(static_cast<size_t>(size) * size);
 	unsigned int i = 0;
 
-	constexpr unsigned int step = 200;
+	Progress_bar bar{"Loading distance matrix", size};
 
-	indicators::ProgressBar bar{
-		indicators::option::BarWidth{70},
-		indicators::option::PostfixText{"Loading Distance Matrix"},
-		indicators::option::MaxProgress{size / step}
-	};
-	
 	for (const auto& row: reader) {
 		unsigned int j = 0;
 		for (const auto& cell: row) {
@@ -106,9 +101,7 @@ std::pair<std::unique_ptr<T[]>, unsigned> read_csv_matrix(const std::string& dm_
 			dm[static_cast<size_t>(i) * size + j] = dist;
 			++j;
 		}
-		if ((i % step) == 0) {
-			bar.tick();
-		}
+		bar.tick();
 		++i;
 	}
 
