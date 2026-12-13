@@ -32,6 +32,7 @@
 
 #include "DARP_instance.h"
 #include "cost/Cost_evaluator.h"
+#include "Solution_hdf.h"
 #include "plan/VehiclePlan.h"
 
 /**
@@ -173,6 +174,12 @@ public:
 	~Solution_interface() = default;
 	[[nodiscard]] rapidjson::StringBuffer JSON_serialize(unsigned short resolution = 1) const;
 
+	/**
+	 * @brief Writes the solution to an HDF file with the fields of JSON_serialize (layout: see Solution_tables).
+	 * @param resolution divisor of the cost for the `cost_minutes` field
+	 */
+	void HDF_serialize(const std::filesystem::path& path, unsigned short resolution = 1) const;
+
 
 	Solution_interface(
 		const cost_type cost,
@@ -220,6 +227,8 @@ protected:
 
     virtual bool check();
 	virtual void JSON_serialize_extra_fields(rapidjson::PrettyWriter<rapidjson::StringBuffer>& writer) const;
+	/** Counterpart of JSON_serialize_extra_fields for the HDF format, called after the plans are in \p tables. */
+	virtual void HDF_serialize_extra_fields(Solution_tables& tables) const;
 private:
 	[[nodiscard]] virtual std::unique_ptr<Solution_iterator_interface<N>> begin() const = 0;
     [[nodiscard]] virtual std::unique_ptr<Solution_iterator_interface<N>> end() const = 0;
@@ -361,6 +370,7 @@ protected:
 	*/
 	bool check();
 	void JSON_serialize_extra_fields(rapidjson::PrettyWriter<rapidjson::StringBuffer>& writer) const override;
+	void HDF_serialize_extra_fields(Solution_tables& tables) const override;
 
 private:
     [[nodiscard]] std::unique_ptr<Solution_iterator_interface<N>> begin() const override;
@@ -371,5 +381,16 @@ private:
 
 template <typename N, Benchmark_plan P = VehiclePlan<N>>
 Solution<N,P> deserialize_json(std::filesystem::path path, const DARP_instance<N>& darp_instance);
+
+/** Loads a solution from an HDF file written by Solution_interface::HDF_serialize; mirrors deserialize_json. */
+template <typename N, Benchmark_plan P = VehiclePlan<N>>
+Solution<N,P> deserialize_hdf(const std::filesystem::path& path, const DARP_instance<N>& darp_instance);
+
+/**
+ * @brief Loads a solution file in the format given by its extension: HDF for the HDF extensions (see is_hdf_path),
+ * JSON otherwise.
+ */
+template <typename N, Benchmark_plan P = VehiclePlan<N>>
+Solution<N,P> load_solution(const std::filesystem::path& path, const DARP_instance<N>& darp_instance);
 
 #include "Solution.tpp"

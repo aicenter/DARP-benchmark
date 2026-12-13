@@ -26,6 +26,22 @@ ActionData<N>::ActionData(
 	other_action_data_index(other_action_data_index)
 {}
 
+template<typename N>
+ActionData<N>::ActionData(
+	const Action<N>& action,
+	time_type arrival_time,
+	int departure_time,
+	index_in_plan position_in_plan,
+	index_in_plan other_action_data_index
+) :
+	action(std::ref(action)),
+	max_time(action.get_max_time()),
+	arrival_time(arrival_time),
+	departure_time(departure_time),
+	position_in_plan(position_in_plan),
+	other_action_data_index(other_action_data_index)
+{}
+
 
 //template <typename N>
 //ActionData<N>::ActionData(const ActionData& action_data) :

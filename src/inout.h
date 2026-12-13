@@ -22,6 +22,9 @@
  * SOFTWARE. */
 #pragma once
 
+#include <filesystem>
+#include <fstream>
+#include <string>
 #include <rapidjson/document.h>
 
 std::ifstream get_file_stream(std::string filepath);
@@ -29,3 +32,15 @@ std::ifstream get_file_stream(std::string filepath);
 rapidjson::Document load_json_to_dom(std::string path);
 
 std::filesystem::path check_path(std::string path);
+
+/**
+ * @brief Whether the file is an HDF file according to its extension (`.h5`, `.hdf5`, `.hdf`). The output files that
+ * exist in both a text and an HDF format (solution, plans) are read in the format given by their extension.
+ */
+[[nodiscard]] bool is_hdf_path(const std::filesystem::path& path);
+
+/** Format of the output files that exist in both a text and an HDF format (the `output_format` configuration key). */
+enum class Output_format { json, hdf };
+
+/** Parses the value of the `output_format` configuration key: `json` or `hdf`. */
+[[nodiscard]] Output_format parse_output_format(const std::string& output_format);

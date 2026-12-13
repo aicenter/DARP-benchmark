@@ -64,3 +64,18 @@ std::filesystem::path check_path(std::string path) {
 
 	return abs_path;
 }
+
+bool is_hdf_path(const std::filesystem::path& path) {
+	const std::string extension = path.extension().string();
+	return extension == ".h5" || extension == ".hdf5" || extension == ".hdf";
+}
+
+Output_format parse_output_format(const std::string& output_format) {
+	if (output_format == "json") {
+		return Output_format::json;
+	}
+	if (output_format == "hdf") {
+		return Output_format::hdf;
+	}
+	throw std::runtime_error(fmt::format("Unknown output_format '{}', expected 'json' or 'hdf'", output_format));
+}

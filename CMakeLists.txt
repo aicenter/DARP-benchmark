@@ -92,12 +92,15 @@ add_library(DARP_benchmark_lib
 	src/DARP_benchmark_node.cpp
 	src/DARP_benchmark_reader.cpp
 	src/DARP_instance.cpp
+	src/HDF_table.cpp
 	src/inout.cpp
 	src/logging.cpp
 	src/progress_bar.cpp
 	src/serialization.cpp
+	src/Solution_hdf.cpp
 	src/Vehicle.cpp
 	src/cost/Leg_cost_component.cpp
+	src/plan/Plan_hdf.cpp
 	src/travel_time_provider/CSV_reader.cpp
 	src/travel_time_provider/Distance_matrix_travel_time_provider.cpp
 	src/travel_time_provider/HDF_reader.cpp

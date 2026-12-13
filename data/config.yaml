@@ -38,5 +38,6 @@
     new_plan_penalty_step: 25.0,
     new_plan_penalty_count: 17
   },
-  simple_csv_export: false
+  simple_csv_export: false,
+  output_format: "json"
 }

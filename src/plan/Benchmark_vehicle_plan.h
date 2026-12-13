@@ -28,6 +28,7 @@
 #include "../ActionData.h"
 #include "../Vehicle.h"
 #include "Base_plan.h"
+#include "Plan_hdf.h"
 
 
 /**
@@ -40,6 +41,9 @@ public:
 	virtual void JSON_serialize(rapidjson::PrettyWriter<rapidjson::StringBuffer>& writer) const = 0;
 
 	virtual void append_simple_csv_rows(int plan_index, std::ostringstream& csv) const = 0;
+
+	/** Appends the plan, its actions and its vehicle to the tables of the HDF format; the same data as JSON_serialize. */
+	virtual void append_hdf_rows(Plan_set_tables& tables) const = 0;
 
 	[[nodiscard]] virtual cost_type get_cost() const = 0;
 

@@ -23,8 +23,11 @@
 
 #pragma once
 
+#include <filesystem>
 #include <functional>
 #include <memory>
+#include <span>
+#include <unordered_map>
 #include <utility>
 #include <vector>
 #include <optional>
@@ -34,6 +37,9 @@
 #include "rapidjson/stringbuffer.h"
 
 #include "Benchmark_vehicle_plan.h"
+#include "Plan_hdf.h"
+#include "../inout.h"
+#include "../serialization.h"
 #include "../Vehicle.h"
 #include "../cost/Cost_evaluator.h"
 #include "../ActionData.h"
@@ -117,6 +123,18 @@ public:
 		const rapidjson::Value& plan_data,
 		const DARP_instance<N>& darp_instance,
 		const std::vector<Vehicle<N>>& vehicles,
+		const Virtual_vehicle* virtual_vehicle = nullptr);
+
+	/**
+	 * @brief Builds the plan from its row of the plan table of the HDF format and its rows of the action table.
+	 * The vehicle is resolved as in JSON_deserialize: a normal vehicle by its index in \p vehicles, a plan with
+	 * virtual_vehicle_index gets \p virtual_vehicle.
+	 */
+	[[nodiscard]] static P HDF_deserialize(
+		const Plan_row& plan_row,
+		std::span<const Action_row> action_rows,
+		const DARP_instance<N>& darp_instance,
+		const std::unordered_map<unsigned, const Vehicle<N>*>& vehicles,
 		const Virtual_vehicle* virtual_vehicle = nullptr);
 
 	DARP_vehicle_plan(const DARP_vehicle_plan& other) = default;
@@ -270,6 +288,8 @@ public:
 
 	void append_simple_csv_rows(int plan_index, std::ostringstream& csv) const override;
 
+	void append_hdf_rows(Plan_set_tables& tables) const override;
+
 	[[nodiscard]] cost_type get_cost() const override;
 
 	[[nodiscard]] unsigned long get_driving_time() const override;
@@ -291,8 +311,16 @@ private:
 };
 
 
-template<typename N, class P, class V = Vehicle<N>>
-void export_plans(const std::vector<DARP_vehicle_plan<N,P,V>>& plans, std::string file_path);
+/**
+ * @brief Writes a list of plans to a file: an HDF file if \p file_path has an HDF extension (see is_hdf_path), a JSON
+ * array of plan objects otherwise. Read it with load_plans.
+ */
+template <Benchmark_plan P>
+void export_plans(const std::vector<P>& plans, const std::filesystem::path& file_path);
+
+/** Row of the vehicle table of the HDF format. */
+template <typename N>
+[[nodiscard]] Vehicle_row hdf_vehicle_row(const Vehicle<N>& vehicle);
 
 
 /**
@@ -323,6 +351,23 @@ public:
 };
 
 /**
+ * Action of a stored plan, in the form common to the JSON and HDF formats: the action itself is resolved from the
+ * instance requests by the request index and the type.
+ */
+struct Stored_action {
+	Action_type type;
+	unsigned request_index;
+	time_type arrival_time;
+	int departure_time;
+};
+
+/** Builds the action data of a plan from its stored actions, linking the pickups with their drop-offs. */
+template <typename N>
+[[nodiscard]] std::vector<ActionData<N>> build_action_data_list(
+	std::span<const Stored_action> stored_actions,
+	const DARP_instance<N>& darp_instance);
+
+/**
  * Deserializes a JSON array of action data objects (same shape as plan \c "actions"). Actions are resolved from
  * the instance requests by \c request_index and \c type.
  * Used by \c DARP_vehicle_plan::JSON_deserialize and by loaders of standalone action data lists.
@@ -344,5 +389,26 @@ void deserialize_vehicle_plans_from_json_array(
 	const std::vector<Vehicle<N>>& vehicles,
 	const Virtual_vehicle* virtual_vehicle,
 	std::vector<P>& plans_out);
+
+/**
+ * Builds the plans from the tables of the HDF format (see Plan_set_tables). Vehicles are resolved against
+ * \p vehicles and \p virtual_vehicle as in deserialize_vehicle_plans_from_json_array.
+ */
+template <typename N, Benchmark_plan P>
+[[nodiscard]] std::vector<P> plans_from_hdf_tables(
+	const Plan_set_tables& tables,
+	const DARP_instance<N>& darp_instance,
+	const std::vector<Vehicle<N>>& vehicles,
+	const Virtual_vehicle* virtual_vehicle);
+
+/**
+ * @brief Loads a list of plans written by export_plans; the format is given by the extension of \p file_path.
+ */
+template <typename N, Benchmark_plan P>
+[[nodiscard]] std::vector<P> load_plans(
+	const std::filesystem::path& file_path,
+	const DARP_instance<N>& darp_instance,
+	const std::vector<Vehicle<N>>& vehicles,
+	const Virtual_vehicle* virtual_vehicle);
 
 #include "VehiclePlan.tpp"

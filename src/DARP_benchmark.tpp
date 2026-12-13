@@ -140,7 +140,7 @@ void DARP_benchmark<N>::process_instance(
 	);
 
 	spdlog::info("Solving time: {}", format_number(result.count()));
-	rapidjson::StringBuffer sb = result.return_value->JSON_serialize(60);
+	const Output_format output_format = parse_output_format(solver_arguments.output_format);
 	rapidjson::StringBuffer perf_sb = export_performance(result.count(), *solver);
 
 	if (solver_arguments.simple_csv_export) {
@@ -153,13 +153,22 @@ void DARP_benchmark<N>::process_instance(
 		csv_file.close();
 	}
 
-	std::string suffix = trial_number == 1 ? "-solution.json" : fmt::format("-solution-{}.json", trial_number);
+	const std::string solution_extension = output_format == Output_format::hdf ? "h5" : "json";
+	std::string suffix = trial_number == 1
+		? fmt::format("-solution.{}", solution_extension)
+		: fmt::format("-solution-{}.{}", trial_number, solution_extension);
 	const std::string out_file_name = std::filesystem::path(instance_file_path).filename().string() + suffix;
 	const fs::path out_file_path = out_dir / out_file_name;
 	spdlog::info("Writing solution to: {}", std::filesystem::absolute(out_file_path).string());
-	std::ofstream test_file(out_file_path);
-	test_file << sb.GetString();
-	test_file.close();
+	if (output_format == Output_format::hdf) {
+		result.return_value->HDF_serialize(out_file_path, 60);
+	}
+	else {
+		const rapidjson::StringBuffer sb = result.return_value->JSON_serialize(60);
+		std::ofstream test_file(out_file_path);
+		test_file << sb.GetString();
+		test_file.close();
+	}
 
 	std::string performance_suffix = trial_number == 1 ? "-performance.json" : fmt::format("-performance-{}.json", trial_number);
 	const std::string performance_file_name = std::filesystem::path(instance_file_path).filename().string() + performance_suffix;

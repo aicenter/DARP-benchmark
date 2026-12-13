@@ -29,7 +29,7 @@ typename DARP_benchmark_solver<N>::solution_impl_ret_val Worst_removal_solver<N>
 	}
 	else {
 		spdlog::info("Worst removal: loading the initial solution from {}", initial_solution_path.string());
-		const auto initial_solution = deserialize_json(initial_solution_path, *this->darp_instance);
+		const auto initial_solution = load_solution(initial_solution_path, *this->darp_instance);
 		plans = initial_solution.get_plans();
 		dropped_requests = initial_solution.get_dropped_requests();
 	}

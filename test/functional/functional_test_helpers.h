@@ -26,6 +26,7 @@
 #include <vector>
 #include <string>
 #include "../src/Solution.h"
+#include "../src/inout.h"
 #include "../src/DARP_benchmark_reader.h"
 #include "../src/DARP_benchmark_node.h"
 #include "../common.h"
@@ -58,12 +59,14 @@ DARP_instance<N> load_instance(const fs::path& instance_path) {
  * @param instance_path Path to the instance config file
  * @param solver_args Additional solver arguments (e.g., "--method", "ih")
  * @param expected_solution_path Path to the expected solution JSON file (absolute, or relative to the instance directory)
+ * @param output_format Format of the output files of the run (the `output_format` configuration key)
  */
 template<typename N, class P = VehiclePlan<N>>
 void run_functional_test(
 	const fs::path& instance_path,
 	const std::vector<std::string>& solver_args,
-	const fs::path& expected_solution_path = fs::path("expected") / "solution.json"
+	const fs::path& expected_solution_path = fs::path("expected") / "solution.json",
+	const Output_format output_format = Output_format::json
 ) {
 	// Prepare arguments
 	std::vector<std::string> args = {
@@ -71,6 +74,10 @@ void run_functional_test(
 		instance_path.string()
 	};
 	args.insert(args.end(), solver_args.begin(), solver_args.end());
+	if (output_format == Output_format::hdf) {
+		args.emplace_back("--output_format");
+		args.emplace_back("hdf");
+	}
 	
 	// Run benchmark
 	auto output_path = run_benchmark(args);
@@ -81,13 +88,14 @@ void run_functional_test(
 	
 	// Load the computed result
 	const std::string instance_filename = instance_path.filename().string();
-	const fs::path computed_solution_path = output_path / (instance_filename + "-solution.json");
+	const fs::path computed_solution_path = output_path
+		/ (instance_filename + (output_format == Output_format::hdf ? "-solution.h5" : "-solution.json"));
 	ASSERT_TRUE(fs::exists(computed_solution_path));
-	Solution<N, P> computed_solution = deserialize_json<N, P>(computed_solution_path, darp_instance);
+	Solution<N, P> computed_solution = load_solution<N, P>(computed_solution_path, darp_instance);
 	
 	// Load the expected results
 	const fs::path expected_solution_full_path = absolute_instance_path.parent_path() / expected_solution_path;
-	Solution<N, P> expected_solution = deserialize_json<N, P>(expected_solution_full_path, darp_instance);
+	Solution<N, P> expected_solution = load_solution<N, P>(expected_solution_full_path, darp_instance);
 	
 	// Compare solutions
 	check_solutions_equal<N, P>(computed_solution, expected_solution);

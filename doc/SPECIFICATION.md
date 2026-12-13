@@ -193,10 +193,17 @@ The rolling-horizon solvers of [darp_solvers](https://github.com/aicenter/darp_s
 # Experiments and Results
 The result/experiment folder contains both the configuration of the experiment and the results. There should be the following files:
 - `config.yaml`: the configuration of the experiment
-- `*-solution.json`: the solution file
+- `*-solution.json`: the solution file; with `output_format: hdf`, the solution is written to `*-solution.h5` instead (see [Output format](#output-format))
 - `*-performance.json`: the performance file
 
 The properties in the configuration file are identical to the DARP benchmark program command line arguments (long form). 
+
+## Output format
+The solution of a large instance is hundreds of megabytes in JSON. With `output_format: hdf`, the solution is written to an HDF5 file (`*-solution.h5`) with the same fields in compressed tables, which is tens of times smaller and faster to read. The layout is defined by the [DARP instances project](https://github.com/aicenter/Ridesharing_DARP_instances), section "Solution file in the HDF format"; its solution checker and its Python loaders read both formats, and its script `convert_solution_format.py` converts between them. JSON stays the default.
+
+Wherever the benchmark reads a solution or a list of plans (e.g. the initial solution of the worst removal method), the format is given by the file extension: `.h5`, `.hdf5` and `.hdf` mean HDF, anything else JSON (`load_solution` and `load_plans` in the code). The performance file and the simple CSV export are not affected.
+
+The HDF format stores positions as node indices, so it is not available for instances whose nodes have no index (the Cordeau instances).
 
 Note that as of now, the experiment configuration file is not used by the DARP benchmark program. Instead, the configuration is passed as command line arguments. If you want to use the experiment configuration file, you can use the python scripts in the `python/scripts` folder which parse the experiment configuration file and call the DARP benchmark program with the correct arguments.
 
@@ -212,6 +219,7 @@ Note that as of now, the experiment configuration file is not used by the DARP b
 | execution count | number of executions (for averaging) | `-c`, `tcount` |
 | distance matrix path | full path to the distance matrix. Apllicable onlz to the ridesharing instances | `-d`, `--dm` |
 | max number of threads | maximum number of threads to be used in paralel regions| `--tmax` |
+| output format | format of the solution file and of the other large output files of the solvers: `json` (default) or `hdf`, see [Output format](#output-format) | `--output_format` |
 
 
 ## VGA parameters
@@ -231,7 +239,7 @@ Note that as of now, the experiment configuration file is not used by the DARP b
 | chaining solver max batch | Max number of plans to be chained in one level of the hierarchical chaining, 0 = flat chaining | `--cbs` |
 | max chaining cost | Maximum travel time [s] of a vehicle to the first plan of its route; longer vehicle assignments are not offered to the chaining. 0 = unlimited. | `--mcc` |
 | max delay | Maximum delay [s] of a delayed plan variant; `-1` = 65535 | `--max_delay` |
-| skip VGA plan export | If false, the batch plans are exported to `vga_plans.json` in the output directory and reused by the next run on the same directory | `--skip-vga-plan-export` |
+| skip VGA plan export | If false, the batch plans are exported to `vga_plans.json` (`vga_plans.h5` with the HDF [output format](#output-format)) in the output directory and reused by the next run on the same directory | `--skip-vga-plan-export` |
 
 ### Chaining objective
 The chaining connects the batch plans (VGA chaining) or the single-request plans (fleet-sizing chaining) into vehicle routes by solving a min-cost flow problem with an ILP. Its objective is the weighted cost of the final solution up to the constant cost of the plans being chained:

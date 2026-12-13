@@ -35,3 +35,14 @@ TEST(functional_tests, ih_chyse) {
 	run_functional_test<Amodsim_node>(instance_path, solver_args);
 }
 
+TEST(functional_tests, ih_chyse_hdf_output) {
+	fs::path instance_path = get_test_resource_path(fs::path("Chyse") / "config.yaml");
+
+	std::vector<std::string> solver_args = {
+		"--method",
+		"ih"
+	};
+
+	run_functional_test<Amodsim_node>(
+		instance_path, solver_args, fs::path("expected") / "solution.json", Output_format::hdf);
+}

@@ -50,6 +50,15 @@ public:
 		const Action<N>& action
 	);
 
+	/** Action data of a stored plan (see build_action_data_list). */
+	ActionData(
+		const Action<N>& action,
+		time_type arrival_time,
+		int departure_time,
+		index_in_plan position_in_plan,
+		index_in_plan other_action_data_index
+	);
+
 
     /*ActionData(const ActionData& action_data);
 	    

@@ -62,6 +62,44 @@ rapidjson::StringBuffer  Solution_interface<N>::JSON_serialize(unsigned short re
     return s;
 }
 
+template<typename N>
+void Solution_interface<N>::HDF_serialize(const std::filesystem::path& path, unsigned short resolution) const {
+	Solution_tables tables;
+	tables.feasible = feasible;
+	if(feasible) {
+		tables.cost = cost;
+		tables.cost_components = cost_components;
+		tables.cost_minutes = static_cast<std::uint64_t>(std::llround(cost / resolution));
+		tables.total_passenger_delay = this->get_total_passenger_delay();
+		tables.total_passenger_ride_time = this->get_total_ride_time();
+		tables.total_driving_time = this->get_total_driving_time();
+		tables.plan_count = this->get_plan_count();
+		auto f = std::bind(
+			&Benchmark_vehicle_plan::append_hdf_rows, std::placeholders::_1, std::ref(tables.plan_set));
+		std::for_each(this->begin()->get_copyable_wrapper(), this->end()->get_copyable_wrapper(), f);
+		this->HDF_serialize_extra_fields(tables);
+		for (const Request<N>* request : dropped_requests) {
+			const Service_action<N>& pickup = request->get_pickup();
+			const Service_action<N>& drop_off = request->get_dropoff();
+			tables.dropped_requests.push_back(Dropped_request_row{
+				static_cast<std::uint32_t>(request->get_index()),
+				request->get_min_travel_time(),
+				pickup.get_action_id(),
+				hdf_node_index(pickup.get_node()),
+				pickup.get_min_time(),
+				pickup.get_max_time(),
+				pickup.get_service_duration(),
+				drop_off.get_action_id(),
+				hdf_node_index(drop_off.get_node()),
+				drop_off.get_min_time(),
+				drop_off.get_max_time(),
+				drop_off.get_service_duration()
+			});
+		}
+	}
+	write_solution_hdf(path, tables);
+}
+
 template <typename N>
 std::string Solution_interface<N>::export_simple_csv() const {
 	std::ostringstream csv;
@@ -87,6 +125,10 @@ template <typename N>
 void Solution_interface<N>::JSON_serialize_extra_fields(
 	[[maybe_unused]] rapidjson::PrettyWriter<rapidjson::StringBuffer>& writer
 ) const {
+}
+
+template <typename N>
+void Solution_interface<N>::HDF_serialize_extra_fields([[maybe_unused]] Solution_tables& tables) const {
 }
 
 template <typename N>
@@ -506,6 +548,23 @@ void Solution<N, P>::JSON_serialize_extra_fields(
 	}
 }
 
+template<typename N, Benchmark_plan P>
+void Solution<N, P>::HDF_serialize_extra_fields(Solution_tables& tables) const {
+	// the same rules as in JSON_serialize_extra_fields
+	tables.fleet_sizing =
+		(problem.has_value() && *problem == problem_type::fleet_sizing)
+		|| fleet_sizing_vehicle_backing.has_value()
+		|| tables.plan_set.virtual_vehicle.has_value();
+	if (fleet_sizing_vehicle_backing.has_value()) {
+		std::vector<Vehicle_row> vehicle_rows;
+		vehicle_rows.reserve(fleet_sizing_vehicle_backing->size());
+		for (const Vehicle<N>& vehicle : *fleet_sizing_vehicle_backing) {
+			vehicle_rows.push_back(hdf_vehicle_row(vehicle));
+		}
+		tables.plan_set.set_vehicles(std::move(vehicle_rows));
+	}
+}
+
 template <typename N, Benchmark_plan P>
 bool Solution<N, P>::check() {
     Solution_interface<N>::check();
@@ -599,6 +658,77 @@ Solution<N, P> deserialize_json(std::filesystem::path path, const DARP_instance<
 		std::move(shared_virtual_vehicle),
 		std::move(fleet_sizing_backing)
 	};
+}
+
+template <typename N, Benchmark_plan P>
+Solution<N, P> deserialize_hdf(const std::filesystem::path& path, const DARP_instance<N>& darp_instance) {
+	spdlog::info("Loading solution from: {}", path.string());
+
+	const Solution_tables tables = read_solution_hdf(path);
+	if (!tables.feasible) {
+		return Solution<N, P>{};
+	}
+
+	std::optional<Virtual_vehicle> shared_virtual_vehicle;
+	if (tables.plan_set.virtual_vehicle.has_value()) {
+		const Virtual_vehicle_row& row = *tables.plan_set.virtual_vehicle;
+		shared_virtual_vehicle.emplace(
+			static_cast<unsigned short>(row.capacity), row.time_to_start, row.vehicle_count);
+	}
+
+	std::optional<std::vector<Vehicle<N>>> fleet_sizing_backing;
+	if (darp_instance.get_problem() == problem_type::fleet_sizing || tables.fleet_sizing) {
+		if constexpr (!std::is_constructible_v<N, unsigned>) {
+			throw std::runtime_error(
+				"deserialize_hdf: fleet-sized vehicle materialization is not supported for this node type");
+		} else {
+			const time_type operation_start = darp_instance.get_darp_instance_configuration()->get_start_time();
+			fleet_sizing_backing.emplace();
+			fleet_sizing_backing->reserve(tables.plan_set.vehicles.size());
+			for (const Vehicle_row& row : tables.plan_set.vehicles) {
+				if (row.initial_location < 0) {
+					throw std::runtime_error("deserialize_hdf: a fleet-sizing vehicle requires initial_location");
+				}
+				fleet_sizing_backing->emplace_back(
+					row.index,
+					std::make_shared<N>(static_cast<unsigned>(row.initial_location)),
+					static_cast<unsigned short>(row.capacity),
+					operation_start);
+			}
+		}
+	}
+
+	const std::vector<Vehicle<N>>& vehicles_for_plan_references =
+		fleet_sizing_backing.has_value() ? *fleet_sizing_backing : darp_instance.get_vehicles();
+	std::vector<P> plans = plans_from_hdf_tables<N, P>(
+		tables.plan_set,
+		darp_instance,
+		vehicles_for_plan_references,
+		shared_virtual_vehicle.has_value() ? &*shared_virtual_vehicle : nullptr);
+
+	std::unordered_map<unsigned, const Request<N>&> requests_mapped_by_id;
+	for (const auto& request : darp_instance.get_requests()) {
+		requests_mapped_by_id.emplace(request.get_index(), request);
+	}
+	std::vector<const Request<N>*> dropped_requests;
+	for (const Dropped_request_row& row : tables.dropped_requests) {
+		dropped_requests.emplace_back(&requests_mapped_by_id.at(row.index));
+	}
+	return Solution<N, P>{
+		std::move(plans),
+		tables.cost,
+		std::move(dropped_requests),
+		std::move(shared_virtual_vehicle),
+		std::move(fleet_sizing_backing)
+	};
+}
+
+template <typename N, Benchmark_plan P>
+Solution<N, P> load_solution(const std::filesystem::path& path, const DARP_instance<N>& darp_instance) {
+	if (is_hdf_path(path)) {
+		return deserialize_hdf<N, P>(path, darp_instance);
+	}
+	return deserialize_json<N, P>(path, darp_instance);
 }
 
 template <typename N, Benchmark_plan P>

@@ -32,4 +32,11 @@ template<>
 void serialize_node(rapidjson::PrettyWriter<rapidjson::StringBuffer>& writer, const unsigned& node);
 
 
+/**
+ * @brief Index of the node for the HDF output files, which store the positions as node indices. Fails for a node
+ * type without an index: such instances can only be exported to JSON.
+ */
+template<typename N>
+[[nodiscard]] unsigned hdf_node_index(const N& node);
+
 #include "serialization.tpp"
