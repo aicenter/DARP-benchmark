@@ -23,6 +23,9 @@
 #include <filesystem>
 #include <memory>
 #include <mutex>
+#include <string>
+#include <utility>
+#include <vector>
 #include "spdlog/sinks/base_sink.h"
 #include "spdlog/sinks/basic_file_sink.h"
 
@@ -46,6 +49,34 @@ protected:
 	void flush_() override {
 		console::flush();
 	}
+};
+
+/**
+ * Sink that stores the messages up to the info level and passes the more severe ones to another logger.
+ */
+class Storing_sink final: public spdlog::sinks::base_sink<std::mutex> {
+public:
+	Storing_sink(std::shared_ptr<std::vector<std::string>> messages, std::shared_ptr<spdlog::logger> severe_logger):
+		messages(std::move(messages)), severe_logger(std::move(severe_logger)) {}
+
+protected:
+	void sink_it_(const spdlog::details::log_msg& msg) override {
+		if(msg.level > spdlog::level::info) {
+			severe_logger->log(msg.level, msg.payload);
+		}
+		else {
+			messages->emplace_back(msg.payload.data(), msg.payload.size());
+		}
+	}
+
+	void flush_() override {
+		severe_logger->flush();
+	}
+
+private:
+	std::shared_ptr<std::vector<std::string>> messages;
+
+	std::shared_ptr<spdlog::logger> severe_logger;
 };
 
 // logger that writes to the log file only
@@ -72,6 +103,28 @@ void set_up_logger(const fs::path& directory_path) {
 	spdlog::flush_every(std::chrono::seconds(3));
 
 	spdlog::info("setting up file logging to {}", log_filepath);
+}
+
+Deferred_log::Deferred_log():
+	previous_logger(spdlog::default_logger()), messages(std::make_shared<std::vector<std::string>>()) {
+	storing_logger = std::make_shared<spdlog::logger>(
+		"deferred log", std::make_shared<Storing_sink>(messages, previous_logger)
+	);
+	spdlog::set_default_logger(storing_logger);
+}
+
+Deferred_log::~Deferred_log() {
+	// not if the logger was replaced in the meantime (set_up_logger)
+	if(spdlog::default_logger() == storing_logger) {
+		spdlog::set_default_logger(previous_logger);
+	}
+}
+
+void Deferred_log::write() {
+	for(const auto& message: *messages) {
+		spdlog::info(message);
+	}
+	messages->clear();
 }
 
 void log_progress(const std::string_view report) {

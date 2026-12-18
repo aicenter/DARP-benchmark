@@ -63,7 +63,11 @@ int main(int argc, const char** argv) {
 		// 	config_definitions.push_back(std::move(config));
 		// }
 
-		fc::Load_options load_options{.command_line_arguments = std::make_pair(argc, argv)};
+		// the config values and the sources they come from are logged; `--fconfig_log <level>` changes the level
+		fc::Load_options load_options{
+			.command_line_arguments = std::make_pair(argc, argv),
+			.config_log_level = fc::Config_log_level::VALUES
+		};
 
 		// add local config if it exists
 		if(local_config_path) {
@@ -76,6 +80,8 @@ int main(int argc, const char** argv) {
 		// add command line config
 		// config_definitions.emplace_back(std::make_unique<fc::Command_line_config_definition>(argc, argv));
 
+		// the config is logged while it is loaded, i.e., before the log file configured by it exists
+		Deferred_log config_log;
 		auto config = fc::load<DARP_benchmark_config>(load_options);
 
 		const auto instance_path = check_path(config.instance);
@@ -95,6 +101,7 @@ int main(int argc, const char** argv) {
 		}
 
 		set_up_logger(out_path);
+		config_log.write();
 
 		if(instance_path.extension().string() == ".yaml") {
 			DARP_benchmark<Amodsim_node> benchmark{std::make_unique<DARP_benchmark_reader>()};

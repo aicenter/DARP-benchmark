@@ -94,6 +94,9 @@ The objective of the benchmark is the weighted solution cost configured by the `
 You can also provide a local configuration file as the first positional argument (without `-` prefix). The configuration file should contain the same parameters as command line arguments in YAML format. Command line arguments override configuration file values.
 
 
+The configuration that was used is logged at the start of the run, to the console and to the log file (`log.txt` in the output directory): the config sources (master configs, the local config file, the command line) and all config values, each with the source it comes from. The detail can be changed by the `--fconfig_log <none|sources|values|chain>` argument (`values` by default); see the [config logging of Future Config](https://github.com/F-I-D-O/Future-Config#config-logging).
+
+
 ## Supported Instance Types
 Benchmark supports instnces as described in the [DARP instances project](https://github.com/aicenter/Ridesharing_DARP_instances).
 
