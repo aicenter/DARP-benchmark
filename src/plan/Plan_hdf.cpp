@@ -34,7 +34,9 @@ namespace {
 
 H5::EnumType action_type_type() {
 	H5::EnumType type(H5::PredType::NATIVE_INT8);
-	for(const Action_type action_type: {Action_type::pickup, Action_type::dropoff, Action_type::depot}) {
+	for(const Action_type action_type: {
+		Action_type::pickup, Action_type::dropoff, Action_type::depot, Action_type::wait, Action_type::reroute
+	}) {
 		auto value = static_cast<std::int8_t>(action_type);
 		type.insert(action_type_to_string(action_type), &value);
 	}

@@ -24,6 +24,7 @@
 #pragma once
 
 #include <memory>
+#include <stdexcept>
 #include <string>
 #include <rapidjson/document.h>
 #include "rapidjson/prettywriter.h"
@@ -33,30 +34,52 @@
 
 template <typename N> class Request;
 
-enum class Action_type{pickup, dropoff, depot};
+/**
+ * Types of the actions of a plan. Pickup and drop-off are the service actions of a request (Service_action). The
+ * other types have no request: at a wait, the vehicle stands at the node until its departure; at a reroute, it passes
+ * the node where it leaves its previous route (arrival = departure). The values are the ones of the HDF format: new
+ * types are added at the end.
+ */
+enum class Action_type{pickup, dropoff, depot, wait, reroute};
+
+/** Whether actions of the type serve a request (Service_action). */
+[[nodiscard]] constexpr bool is_service_action(Action_type action_type) noexcept {
+	return action_type == Action_type::pickup || action_type == Action_type::dropoff;
+}
+
+/** Whether the type is a movement action: a wait or a reroute (see Movement_actions). */
+[[nodiscard]] constexpr bool is_movement_action(Action_type action_type) noexcept {
+	return action_type == Action_type::wait || action_type == Action_type::reroute;
+}
 
 inline std::string action_type_to_string(Action_type action_type){
-    if(action_type == Action_type::pickup){
-        return "pickup";
-    }
-    else if(action_type == Action_type::dropoff){
-        return "drop_off";
-    }
-    else {
-	    return "depot";
-    }
+	switch(action_type) {
+		case Action_type::pickup: return "pickup";
+		case Action_type::dropoff: return "drop_off";
+		case Action_type::depot: return "depot";
+		case Action_type::wait: return "wait";
+		case Action_type::reroute: return "reroute";
+	}
+	throw std::invalid_argument("Unknown action type");
 }
 
 inline Action_type action_type_from_string(const std::string& action_type_string){
-    if(action_type_string == "pickup"){
-        return Action_type::pickup;
-    }
-    else if(action_type_string == "drop_off"){
-        return Action_type::dropoff;
-    }
-    else {
-	    return Action_type::depot;
-    }
+	if(action_type_string == "pickup"){
+		return Action_type::pickup;
+	}
+	if(action_type_string == "drop_off"){
+		return Action_type::dropoff;
+	}
+	if(action_type_string == "depot"){
+		return Action_type::depot;
+	}
+	if(action_type_string == "wait"){
+		return Action_type::wait;
+	}
+	if(action_type_string == "reroute"){
+		return Action_type::reroute;
+	}
+	throw std::invalid_argument("Unknown action type: " + action_type_string);
 }
 
 template <typename T>

@@ -224,6 +224,103 @@ TEST(Solution_test, plan_list_round_trip_in_both_formats) {
 	}
 }
 
+/**
+ * The first plan of \p chyse with a reroute action at the node of its first action (a vehicle that passes the node
+ * again changes nothing in the times) and a wait of 30 s after its last action.
+ */
+VehiclePlan<Amodsim_node> plan_with_movement_actions(
+	const Chyse_solution& chyse, Movement_actions<Amodsim_node>& movement_actions
+) {
+	const VehiclePlan<Amodsim_node>& plan = chyse.solution.get_plans().at(0);
+	std::vector<Stored_action> stored_actions;
+	const auto add_movement_action = [&](Action_type type, const ActionData<Amodsim_node>& at, unsigned stop) {
+		stored_actions.push_back(Stored_action{
+			type, 0, static_cast<time_type>(at.get_departure_time()), at.get_departure_time() + static_cast<int>(stop),
+			1000u + static_cast<unsigned>(stored_actions.size()), at.get_node().get_index()
+		});
+	};
+	for (const ActionData<Amodsim_node>& action : plan.get_actions()) {
+		stored_actions.push_back(Stored_action{
+			action.get_action_type(), action.get_request_index(), action.get_arrival_time(), action.get_departure_time()
+		});
+		if (stored_actions.size() == 1) {
+			add_movement_action(Action_type::reroute, action, 0);
+		}
+	}
+	add_movement_action(Action_type::wait, plan.get_actions().back(), 30);
+	return VehiclePlan<Amodsim_node>(
+		plan.get_vehicle(),
+		plan.get_cost(),
+		build_action_data_list<Amodsim_node>(stored_actions, chyse.darp_instance, &movement_actions),
+		plan.get_departure_time(),
+		plan.get_arrival_time() + 30);
+}
+
+TEST(Solution_test, wait_and_reroute_actions_round_trip_in_both_formats) {
+	const Chyse_solution chyse;
+	const VehiclePlan<Amodsim_node>& original_plan = chyse.solution.get_plans().at(0);
+	auto movement_actions = std::make_shared<Movement_actions<Amodsim_node>>(chyse.darp_instance);
+	std::vector<VehiclePlan<Amodsim_node>> plans{plan_with_movement_actions(chyse, *movement_actions)};
+	ASSERT_EQ(plans[0].get_length(), original_plan.get_length() + 2);
+	EXPECT_EQ(plans[0].get_driving_time(), original_plan.get_driving_time());
+	EXPECT_EQ(plans[0].get_service_time(), original_plan.get_service_time());
+	EXPECT_EQ(plans[0].get_waiting_time(), original_plan.get_waiting_time() + 30);
+	// the drop-off of the first request still refers to its pickup, one row later than in the original plan
+	EXPECT_EQ(plans[0][0].get_other_action_data_index(), original_plan[0].get_other_action_data_index() + 1);
+
+	Solution<Amodsim_node> solution(std::move(plans), original_plan.get_cost(), {});
+	solution.set_movement_actions(movement_actions);
+	const std::string json = solution.JSON_serialize(60).GetString();
+	EXPECT_NE(json.find("\"type\": \"wait\""), std::string::npos);
+	EXPECT_NE(json.find("\"type\": \"reroute\""), std::string::npos);
+	EXPECT_NE(json.find("\"total_waiting_time\": " + std::to_string(solution.get_total_waiting_time())), std::string::npos);
+	EXPECT_NE(json.find("\"total_service_time\": " + std::to_string(solution.get_total_service_time())), std::string::npos);
+
+	for (const std::string extension : {".json", ".h5"}) {
+		const fs::path solution_path = test_output_path(extension);
+		if (extension == ".json") {
+			std::ofstream(solution_path) << json;
+		} else {
+			solution.HDF_serialize(solution_path, 60);
+			const Solution_tables tables = read_solution_hdf(solution_path);
+			EXPECT_EQ(tables.total_waiting_time, solution.get_total_waiting_time());
+			EXPECT_EQ(tables.total_service_time, solution.get_total_service_time());
+			const Action_row& reroute_row = tables.plan_set.actions.at(1);
+			EXPECT_EQ(reroute_row.type, static_cast<std::int8_t>(Action_type::reroute));
+			EXPECT_EQ(reroute_row.request_index, -1);
+			EXPECT_EQ(reroute_row.max_time, 0u);
+		}
+		const Solution<Amodsim_node> loaded_solution = load_solution<Amodsim_node>(solution_path, chyse.darp_instance);
+
+		ASSERT_EQ(loaded_solution.get_plans().size(), 1u) << extension;
+		EXPECT_STREQ(loaded_solution.JSON_serialize(60).GetString(), json.c_str()) << extension;
+		const ActionData<Amodsim_node>& loaded_wait = loaded_solution.get_plans()[0].get_actions().back();
+		EXPECT_EQ(loaded_wait.get_action_type(), Action_type::wait) << extension;
+		EXPECT_EQ(loaded_wait.get_action_id(), solution.get_plans()[0].get_actions().back().get_action_id()) << extension;
+	}
+}
+
+TEST(Solution_test, plans_with_wait_actions_need_an_owner_of_the_actions) {
+	const Chyse_solution chyse;
+	Movement_actions<Amodsim_node> movement_actions(chyse.darp_instance);
+	const std::vector<VehiclePlan<Amodsim_node>> plans{plan_with_movement_actions(chyse, movement_actions)};
+	const fs::path plans_path = test_output_path(".json");
+	export_plans(plans, plans_path);
+
+	EXPECT_THROW(
+		(void) (load_plans<Amodsim_node, VehiclePlan<Amodsim_node>>(
+			plans_path, chyse.darp_instance, chyse.darp_instance.get_vehicles(), nullptr)),
+		std::runtime_error);
+
+	Movement_actions<Amodsim_node> loaded_movement_actions(chyse.darp_instance);
+	const auto loaded_plans = load_plans<Amodsim_node, VehiclePlan<Amodsim_node>>(
+		plans_path, chyse.darp_instance, chyse.darp_instance.get_vehicles(), nullptr, &loaded_movement_actions);
+	ASSERT_EQ(loaded_plans.size(), 1u);
+	EXPECT_EQ(loaded_movement_actions.size(), 2u);
+	EXPECT_EQ(loaded_plans[0].get_actions().back().get_action_type(), Action_type::wait);
+	EXPECT_EQ(loaded_plans[0].get_actions().back().get_node().get_index(), plans[0].get_actions().back().get_node().get_index());
+}
+
 TEST(Solution_test, output_format_parsing) {
 	EXPECT_EQ(parse_output_format("json"), Output_format::json);
 	EXPECT_EQ(parse_output_format("hdf"), Output_format::hdf);

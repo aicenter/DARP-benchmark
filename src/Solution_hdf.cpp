@@ -79,6 +79,8 @@ void write_solution_hdf(const std::filesystem::path& path, const Solution_tables
 		hdf::write_uint_attribute(file, "total_passenger_delay", solution.total_passenger_delay);
 		hdf::write_uint_attribute(file, "total_passenger_ride_time", solution.total_passenger_ride_time);
 		hdf::write_uint_attribute(file, "total_driving_time", solution.total_driving_time);
+		hdf::write_uint_attribute(file, "total_service_time", solution.total_service_time);
+		hdf::write_uint_attribute(file, "total_waiting_time", solution.total_waiting_time);
 		hdf::write_uint_attribute(file, "plan_count", solution.plan_count);
 		write_plan_set_tables(file, solution.plan_set);
 		hdf::write_table(file, "dropped_requests", dropped_request_row_type(), solution.dropped_requests);
@@ -100,6 +102,10 @@ Solution_tables read_solution_hdf(const std::filesystem::path& path) {
 		solution.total_passenger_delay = hdf::read_uint_attribute(file, "total_passenger_delay");
 		solution.total_passenger_ride_time = hdf::read_uint_attribute(file, "total_passenger_ride_time");
 		solution.total_driving_time = hdf::read_uint_attribute(file, "total_driving_time");
+		if(hdf::read_uint_attribute(file, "format_version") >= 2) {
+			solution.total_service_time = hdf::read_uint_attribute(file, "total_service_time");
+			solution.total_waiting_time = hdf::read_uint_attribute(file, "total_waiting_time");
+		}
 		solution.plan_count = hdf::read_uint_attribute(file, "plan_count");
 		solution.plan_set = read_plan_set_tables(file);
 		solution.dropped_requests = hdf::read_table<Dropped_request_row>(

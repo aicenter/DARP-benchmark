@@ -125,7 +125,7 @@ The solution cost is the weighted sum of the cost components of its plans, with 
 
 | Key | Quantity | Default | Legacy default |
 |-----|----------|---------|----------------|
-| `travel_time_weight` | vehicle travel time [s]: the legs between the vehicle start, the actions and, when the instance requires the return to the depot, the depot; a leg counts the longer of the matrix travel time and the scheduled time between the departure and the arrival | 1.0 | |
+| `travel_time_weight` | vehicle travel time [s]: the legs between the vehicle start, the actions and, when the instance requires the return to the depot, the depot; a leg counts the matrix travel time between its nodes, so the time a vehicle stands (inside an action or at a `wait` action) is not travel time, and the detour of a re-routed vehicle counts through its `reroute` action | 1.0 | |
 | `passenger_delay_weight` | passenger delay [s]: drop-off arrival minus the arrival of the direct ride started at the desired pickup time, summed over drop-offs | 0.0 | `demand.relative_delay_cost` |
 | `vehicle_capital_cost` | constant charged to every non-empty plan | 0.0 | `vehicles.capital_cost` |
 | `distance_weight` | vehicle travel distance [m]: the same legs as the travel time, each with the value of the `dist_filepath` matrix (detours of re-routed vehicles do not count) | 0.0 | |
@@ -204,6 +204,24 @@ The solution of a large instance is hundreds of megabytes in JSON. With `output_
 Wherever the benchmark reads a solution or a list of plans (e.g. the initial solution of the worst removal method), the format is given by the file extension: `.h5`, `.hdf5` and `.hdf` mean HDF, anything else JSON (`load_solution` and `load_plans` in the code). The performance file and the simple CSV export are not affected.
 
 The HDF format stores positions as node indices, so it is not available for instances whose nodes have no index (the Cordeau instances).
+
+The HDF files have the format version 2 (the `format_version` attribute), which added the `wait` and `reroute` action types and the `total_service_time` and `total_waiting_time` attributes; files of the version 1 are still read.
+
+## Plan actions and the time of a plan
+Besides the pickups and the drop-offs, a plan can contain two types of actions without a request (see the solution format of the [DARP instances repository](https://github.com/aicenter/Ridesharing_DARP_instances)):
+
+- `wait`: the vehicle stands at the node from the arrival to the departure,
+- `reroute`: the vehicle passes the node where it leaves its previous route; the departure equals the arrival.
+
+In an exported plan, the arrival at an action equals the departure from the previous action (the plan departure for the first one) plus the travel time between the nodes, so the route and the timing of the vehicle can be reconstructed from the plan. All other time lies between the arrival and the departure of an action. The duration of a plan therefore splits into three parts, which the solution reports as totals over the plans:
+
+| Field | Meaning |
+| --- | --- |
+| `total_driving_time` | the plan duration without the time between the arrival and the departure of the actions |
+| `total_service_time` | the service durations of the pickups and the drop-offs |
+| `total_waiting_time` | the rest: the waiting inside the service actions (e.g., for the time window) and the `wait` actions |
+
+A solver whose vehicles can stand between two actions does not record the waits itself: `close_gaps_with_waits` ([Plan_completion.h](../src/plan/Plan_completion.h)) adds them when the plan is exported, as the place of the wait follows from the schedule (the vehicle leaves an action at the latest time that still reaches the next one). Only the `reroute` actions have to be recorded by the solver. The wait and reroute actions belong to the solution, not to the instance ([Movement_actions.h](../src/plan/Movement_actions.h)); their ids continue after the ids of the service actions.
 
 Note that as of now, the experiment configuration file is not used by the DARP benchmark program. Instead, the configuration is passed as command line arguments. If you want to use the experiment configuration file, you can use the python scripts in the `python/scripts` folder which parse the experiment configuration file and call the DARP benchmark program with the correct arguments.
 

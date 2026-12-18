@@ -82,6 +82,11 @@ void Action<N>::JSON_serialize(rapidjson::PrettyWriter<rapidjson::StringBuffer>&
 	writer.Key("position");
 //    node->JSON_serialize(writer);
 	serialize_node(writer, this->get_node());
+	if(is_movement_action(this->action_type)) {
+		// a wait or a reroute has no time window and no service
+		writer.EndObject();
+		return;
+	}
 	writer.Key("min_time");
 	writer.Uint64(this->min_time);
 	writer.Key("max_time");

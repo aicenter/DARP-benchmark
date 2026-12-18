@@ -194,6 +194,7 @@ add_executable(test_run
 	test/IH/IH_SVDARP_test.cpp
 	test/IH/Insertion_heuristic_solver_test.cpp
 	test/Min_revenue_IH_test.cpp
+	test/Plan_completion_test.cpp
 	test/Progress_bar_test.cpp
 	test/Solution_test.cpp
 	test/Vehicle_plan_test.cpp

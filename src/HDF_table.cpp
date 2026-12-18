@@ -137,10 +137,10 @@ H5::H5File create_file(const std::filesystem::path& path) {
 H5::H5File open_file(const std::filesystem::path& path) {
 	H5::H5File file(check_path(path.string()).string(), H5F_ACC_RDONLY);
 	const std::uint64_t file_version = read_uint_attribute(file, "format_version");
-	if(file_version != format_version) {
+	if(file_version < oldest_readable_format_version || file_version > format_version) {
 		throw std::runtime_error(fmt::format(
-			"HDF file {} has the format version {}, this program reads the version {}",
-			path.string(), file_version, format_version));
+			"HDF file {} has the format version {}, this program reads the versions {} to {}",
+			path.string(), file_version, oldest_readable_format_version, format_version));
 	}
 	return file;
 }

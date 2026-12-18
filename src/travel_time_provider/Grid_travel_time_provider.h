@@ -65,8 +65,8 @@ public:
 	}
 
 	/**
-	 * Returns current location of the vehicle on an arbitrary shortest path from last to next,
-	 * and the travel time from last_action_location to that position.
+	 * Returns the next vertex the vehicle reaches on a shortest path from last to next (the vertex it is at, if it
+	 * is at one), and the remaining travel time to that vertex, as specified by Travel_time_provider.
 	 * Path is chosen arbitrarily among equal-cost Manhattan paths (row-first then column).
 	 */
 	[[nodiscard]] std::tuple<const N&, travel_time_type> get_vehicle_location_info(
@@ -82,16 +82,17 @@ public:
 		}
 		if (time_since_last_action_departure >= total_time) {
 			current_location_cache_ = std::make_unique<N>(to_idx);
-			return {*current_location_cache_, total_time};
+			return {*current_location_cache_, 0};
 		}
-		// Steps completed (each step = one edge = travel_time_between_neighbors_ seconds)
-		const unsigned steps_total = static_cast<unsigned>(total_time / travel_time_between_neighbors_);
-		const unsigned steps_by_time = static_cast<unsigned>(time_since_last_action_departure / travel_time_between_neighbors_);
-		const unsigned steps_done = (steps_by_time <= steps_total) ? steps_by_time : steps_total;
-		const unsigned vertex_at_steps = path_vertex_at_step(from_idx, to_idx, steps_done);
-		const travel_time_type time_to_current = static_cast<travel_time_type>(steps_done * travel_time_between_neighbors_);
-		current_location_cache_ = std::make_unique<N>(vertex_at_steps);
-		return {*current_location_cache_, time_to_current};
+		// Steps needed to reach the next vertex (each step = one edge = travel_time_between_neighbors_ seconds)
+		const auto elapsed = static_cast<travel_time_type>(time_since_last_action_departure);
+		const unsigned steps_to_next_vertex = static_cast<unsigned>(
+			(elapsed + travel_time_between_neighbors_ - 1) / travel_time_between_neighbors_);
+		const unsigned next_vertex = path_vertex_at_step(from_idx, to_idx, steps_to_next_vertex);
+		const travel_time_type time_to_next_vertex
+			= static_cast<travel_time_type>(steps_to_next_vertex * travel_time_between_neighbors_) - elapsed;
+		current_location_cache_ = std::make_unique<N>(next_vertex);
+		return {*current_location_cache_, time_to_next_vertex};
 	}
 
 	[[nodiscard]] unsigned get_node_count() const {

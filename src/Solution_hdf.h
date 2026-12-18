@@ -58,6 +58,10 @@ struct Solution_tables {
 	std::uint64_t total_passenger_delay{0};
 	std::uint64_t total_passenger_ride_time{0};
 	std::uint64_t total_driving_time{0};
+	/** Not in files of the format version 1: zero when read from them. */
+	std::uint64_t total_service_time{0};
+	/** Not in files of the format version 1: zero when read from them. */
+	std::uint64_t total_waiting_time{0};
 	std::uint64_t plan_count{0};
 	Plan_set_tables plan_set;
 	std::vector<Dropped_request_row> dropped_requests;

@@ -39,8 +39,14 @@
  */
 namespace hdf {
 
-/** Version of the layout of the HDF output files, stored in the `format_version` attribute of the file. */
-inline constexpr std::uint64_t format_version = 1;
+/**
+ * Version of the layout of the HDF output files, stored in the `format_version` attribute of the file. Version 2
+ * added the wait and reroute action types and the `total_service_time` and `total_waiting_time` attributes of a
+ * solution; files of the version 1 are still read.
+ */
+inline constexpr std::uint64_t format_version = 2;
+/** Oldest version of the layout that is read. */
+inline constexpr std::uint64_t oldest_readable_format_version = 1;
 
 /**
  * @brief Writes \p row_count rows as the 1-D compound dataset \p name.

@@ -43,6 +43,10 @@ rapidjson::StringBuffer  Solution_interface<N>::JSON_serialize(unsigned short re
 		writer.Uint64(this->get_total_ride_time());
 		writer.Key("total_driving_time");
 		writer.Uint64(this->get_total_driving_time());
+		writer.Key("total_service_time");
+		writer.Uint64(this->get_total_service_time());
+		writer.Key("total_waiting_time");
+		writer.Uint64(this->get_total_waiting_time());
 		writer.Key("plan_count");
 		writer.Uint64(this->get_plan_count());
 		writer.Key("plans");
@@ -73,6 +77,8 @@ void Solution_interface<N>::HDF_serialize(const std::filesystem::path& path, uns
 		tables.total_passenger_delay = this->get_total_passenger_delay();
 		tables.total_passenger_ride_time = this->get_total_ride_time();
 		tables.total_driving_time = this->get_total_driving_time();
+		tables.total_service_time = this->get_total_service_time();
+		tables.total_waiting_time = this->get_total_waiting_time();
 		tables.plan_count = this->get_plan_count();
 		auto f = std::bind(
 			&Benchmark_vehicle_plan::append_hdf_rows, std::placeholders::_1, std::ref(tables.plan_set));
@@ -182,12 +188,14 @@ Solution<N,P>::Solution(
 	cost_type cost,
 	std::vector<const Request<N>*>&& dropped_requests,
 	std::optional<Virtual_vehicle>&& virtual_vehicle_backing_par,
-	std::optional<std::vector<Vehicle<N>>>&& fleet_sizing_vehicle_backing_par
+	std::optional<std::vector<Vehicle<N>>>&& fleet_sizing_vehicle_backing_par,
+	std::shared_ptr<Movement_actions<N>> movement_actions_par
 ):
 	Solution_interface<N>(cost, std::move(dropped_requests), true),
 	problem{fleet_sizing_vehicle_backing_par.has_value() ? problem_type::fleet_sizing : problem_type::darp},
 	fleet_sizing_vehicle_backing{std::move(fleet_sizing_vehicle_backing_par)},
 	virtual_vehicle_backing{std::move(virtual_vehicle_backing_par)},
+	movement_actions{std::move(movement_actions_par)},
 	plans{std::move(vehicle_plans)}
 {
 	for (P& plan : plans) {
@@ -248,6 +256,7 @@ Solution<N,P>::Solution(const Solution<N,P>& other):
 	problem(other.problem),
 	fleet_sizing_vehicle_backing(other.fleet_sizing_vehicle_backing),
 	virtual_vehicle_backing(other.virtual_vehicle_backing),
+	movement_actions(other.movement_actions),
 	plans()
 {
 	plans.reserve(other.plans.size());
@@ -323,7 +332,7 @@ Solution<N,P>::Solution(
 
     for(const P& plan : plans) {
         for (const ActionData<N>& action_data : plan) {
-    		if(action_data.get_action_type() != Action_type::depot){
+    		if(is_service_action(action_data.get_action_type())){
 	            const Request<N>& request = dynamic_cast<const Service_action<N>&>(action_data.get_action()).get_request();
     			if(!served_requests.contains(&request)) {
 	                served_requests.insert(&request);
@@ -382,7 +391,7 @@ Solution<N,P>::Solution(
 	evaluate_costs(instance);
 	for(const P& plan : plans) {
 		for (const ActionData<N>& action_data : plan) {
-			if(action_data.get_action_type() != Action_type::depot){
+			if(is_service_action(action_data.get_action_type())){
 				const Request<N>& request = dynamic_cast<const Service_action<N>&>(action_data.get_action()).get_request();
 				if(!served_requests.contains(&request)) {
 					served_requests.insert(&request);
@@ -469,6 +478,24 @@ unsigned long Solution<N,P>::get_total_driving_time() const {
 	unsigned long total = 0;
 	for (const P& plan : plans) {
 		total += plan.get_driving_time();
+	}
+	return total;
+}
+
+template<typename N, Benchmark_plan P>
+unsigned long Solution<N,P>::get_total_service_time() const {
+	unsigned long total = 0;
+	for (const P& plan : plans) {
+		total += plan.get_service_time();
+	}
+	return total;
+}
+
+template<typename N, Benchmark_plan P>
+unsigned long Solution<N,P>::get_total_waiting_time() const {
+	unsigned long total = 0;
+	for (const P& plan : plans) {
+		total += plan.get_waiting_time();
 	}
 	return total;
 }
@@ -640,12 +667,14 @@ Solution<N, P> deserialize_json(std::filesystem::path path, const DARP_instance<
 	}
 	const std::vector<Vehicle<N>>& vehicles_for_plan_references =
 		fleet_sizing_backing.has_value() ? *fleet_sizing_backing : darp_instance.get_vehicles();
+	auto movement_actions = std::make_shared<Movement_actions<N>>(darp_instance);
 	deserialize_vehicle_plans_from_json_array<N, P>(
 		plans_json,
 		darp_instance,
 		vehicles_for_plan_references,
 		shared_virtual_vehicle.has_value() ? &*shared_virtual_vehicle : nullptr,
-		plans);
+		plans,
+		movement_actions.get());
 
 	std::vector<const Request<N>*> dropped_requests;
 	for (const auto& request_data : d["dropped_requests"].GetArray()) {
@@ -656,7 +685,8 @@ Solution<N, P> deserialize_json(std::filesystem::path path, const DARP_instance<
 		d["cost"].GetDouble(),
 		std::move(dropped_requests),
 		std::move(shared_virtual_vehicle),
-		std::move(fleet_sizing_backing)
+		std::move(fleet_sizing_backing),
+		std::move(movement_actions)
 	};
 }
 
@@ -700,11 +730,13 @@ Solution<N, P> deserialize_hdf(const std::filesystem::path& path, const DARP_ins
 
 	const std::vector<Vehicle<N>>& vehicles_for_plan_references =
 		fleet_sizing_backing.has_value() ? *fleet_sizing_backing : darp_instance.get_vehicles();
+	auto movement_actions = std::make_shared<Movement_actions<N>>(darp_instance);
 	std::vector<P> plans = plans_from_hdf_tables<N, P>(
 		tables.plan_set,
 		darp_instance,
 		vehicles_for_plan_references,
-		shared_virtual_vehicle.has_value() ? &*shared_virtual_vehicle : nullptr);
+		shared_virtual_vehicle.has_value() ? &*shared_virtual_vehicle : nullptr,
+		movement_actions.get());
 
 	std::unordered_map<unsigned, const Request<N>&> requests_mapped_by_id;
 	for (const auto& request : darp_instance.get_requests()) {
@@ -719,7 +751,8 @@ Solution<N, P> deserialize_hdf(const std::filesystem::path& path, const DARP_ins
 		tables.cost,
 		std::move(dropped_requests),
 		std::move(shared_virtual_vehicle),
-		std::move(fleet_sizing_backing)
+		std::move(fleet_sizing_backing),
+		std::move(movement_actions)
 	};
 }
 

@@ -171,17 +171,51 @@ TEST(Cost_evaluator_test, return_to_depot_leg) {
 		60.0);
 }
 
-TEST(Cost_evaluator_test, scheduled_leg_longer_than_travel_time_counts_as_driving) {
+TEST(Cost_evaluator_test, time_between_actions_beyond_the_travel_time_is_not_driving) {
 	Line_instance instance;
 	const auto configuration = configuration_with({});
-	// the vehicle reaches the pickup of B 5 s later than the direct leg allows (detour of a re-routed vehicle)
+	// the vehicle reaches the pickup of B 5 s later than the direct leg takes: it stood somewhere for 5 s
 	const VehiclePlan<Cordeau_node> plan = instance.make_plan(0, 45);
 
 	const Cost_breakdown breakdown = Cost_evaluator::from_configuration(configuration)
 		.evaluate<Cordeau_node>(plan, *instance.travel_time_provider, configuration);
 
-	EXPECT_DOUBLE_EQ(breakdown.travel_time, 65.0);
+	EXPECT_DOUBLE_EQ(breakdown.travel_time, 60.0);
 	EXPECT_DOUBLE_EQ(breakdown.passenger_delay, 10.0);
+}
+
+TEST(Cost_evaluator_test, wait_and_reroute_actions_are_legs_of_the_plan) {
+	Line_instance instance;
+	const auto configuration = configuration_with({});
+	Movement_actions<Cordeau_node> movement_actions(4u);
+	// after the drop-off of A at 30, the vehicle waits there for 5 s, drives to 50, where it is re-routed, and returns
+	// to the pickup of B at 40: legs 10 + 20 + 0 + 20 + 10 + 20 = 80 s
+	const Cordeau_node reroute_node(50.f, 0.f, 5u);
+	VehiclePlan<Cordeau_node> plan{instance.vehicles->at(0), 4};
+	const auto add = [&plan](const Action<Cordeau_node>& action, unsigned arrival, unsigned departure) {
+		ActionData<Cordeau_node>& action_data = plan.add_action(action);
+		action_data.set_arrival_time(arrival);
+		action_data.set_departure_time(departure);
+	};
+	add(instance.requests->at(0).get_pickup(), 10, 10);
+	add(instance.requests->at(0).get_dropoff(), 30, 30);
+	add(movement_actions.create(Action_type::wait, *instance.a_dropoff), 30, 35);
+	add(movement_actions.create(Action_type::reroute, reroute_node), 55, 55);
+	add(instance.requests->at(1).get_pickup(), 65, 65);
+	add(instance.requests->at(1).get_dropoff(), 85, 85);
+	plan.set_departure_time(0);
+	plan.set_arrival_time(85);
+
+	const Cost_breakdown breakdown = Cost_evaluator::from_configuration(configuration)
+		.evaluate<Cordeau_node>(plan, *instance.travel_time_provider, configuration);
+
+	EXPECT_DOUBLE_EQ(breakdown.travel_time, 80.0);
+	EXPECT_DOUBLE_EQ(breakdown.passenger_delay, 30.0);
+	EXPECT_EQ(plan.get_driving_time(), 80u);
+	EXPECT_EQ(plan.get_service_time(), 0u);
+	EXPECT_EQ(plan.get_waiting_time(), 5u);
+	plan.set_cost(breakdown.total);
+	EXPECT_TRUE(plan.full_check(configuration, *instance.travel_time_provider, false, false));
 }
 
 TEST(Cost_evaluator_test, full_check_compares_with_the_evaluated_cost) {

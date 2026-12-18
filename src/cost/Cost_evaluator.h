@@ -269,9 +269,8 @@ public:
 			return evaluate_sequence(virtual_node<N>(), time_type{0}, plan, travel_time_provider, std::nullopt);
 		}
 		const ActionData<N>& first_action = plan[*first];
-		const time_type first_leg = std::max<time_type>(
-			travel_time_provider.get_travel_time_from_vehicle(vehicle, first_action.get_node()),
-			first_action.get_arrival_time() - plan.get_departure_time());
+		const time_type first_leg
+			= travel_time_provider.get_travel_time_from_vehicle(vehicle, first_action.get_node());
 
 		std::optional<Return_leg<N>> return_leg;
 		if(configuration.is_return_to_depot() && configuration.get_problem() != problem_type::fleet_sizing) {
@@ -289,9 +288,10 @@ public:
 	 * Evaluates the action sequence of a plan with an explicit first leg and an optional return leg. The first leg
 	 * starts at \p first_leg_origin and takes \p first_leg_travel_time, e.g., for a vehicle on its way: the next node
 	 * on its path and the remaining time to it plus the travel time from there (the leg cost components then count
-	 * from the next node only). A leg between two actions counts the longer of the matrix travel time and the
-	 * scheduled time between the departure and the arrival, so detours of re-routed vehicles count as driving; the leg
-	 * cost components count the matrix values only.
+	 * from the next node only). A leg between two actions counts the matrix travel time between their nodes: a plan
+	 * records everything else explicitly, a detour of a re-routed vehicle as a reroute action and a stop as a wait
+	 * action (see Action_type), which are ordinary actions here. Time between two actions that exceeds the travel
+	 * time is therefore not driving and is not charged by the travel time term.
 	 */
 	template<typename N, typename Plan>
 	[[nodiscard]] Cost_breakdown evaluate_sequence(
@@ -315,9 +315,7 @@ public:
 				add_leg_components(breakdown, first_leg_origin, action.get_node());
 			}
 			else {
-				assert(previous->get_departure_time() >= 0);
-				const time_type scheduled = action.get_arrival_time() - static_cast<time_type>(previous->get_departure_time());
-				leg = std::max<time_type>(travel_time_provider.get_travel_time(previous->get_node(), action.get_node()), scheduled);
+				leg = travel_time_provider.get_travel_time(previous->get_node(), action.get_node());
 				add_leg_components(breakdown, previous->get_node(), action.get_node());
 			}
 			breakdown.travel_time += static_cast<double>(leg);

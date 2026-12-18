@@ -18,7 +18,8 @@
 template <typename N>
 std::vector<ActionData<N>> build_action_data_list(
 	std::span<const Stored_action> stored_actions,
-	const DARP_instance<N>& darp_instance
+	const DARP_instance<N>& darp_instance,
+	Movement_actions<N>* movement_actions
 ) {
 	std::vector<ActionData<N>> actions;
 	actions.reserve(stored_actions.size());
@@ -27,6 +28,17 @@ std::vector<ActionData<N>> build_action_data_list(
 		const Stored_action& stored_action = stored_actions[i];
 		if (stored_action.type == Action_type::depot) {
 			throw std::runtime_error("build_action_data_list: depot rows in actions are not supported");
+		}
+		if (is_movement_action(stored_action.type)) {
+			if (movement_actions == nullptr) {
+				throw std::runtime_error(
+					"build_action_data_list: the plan has wait or reroute actions, but no owner for them was provided");
+			}
+			const Action<N>& action = movement_actions->create_at_index(
+				stored_action.type, stored_action.node_index, stored_action.id);
+			actions.emplace_back(
+				action, stored_action.arrival_time, stored_action.departure_time, i, static_cast<index_in_plan>(-1));
+			continue;
 		}
 
 		const unsigned request_index = stored_action.request_index;
@@ -59,7 +71,8 @@ std::vector<ActionData<N>> build_action_data_list(
 template <typename N>
 std::vector<ActionData<N>> deserialize_action_data_list(
 	const rapidjson::Value& actions_array,
-	const DARP_instance<N>& darp_instance
+	const DARP_instance<N>& darp_instance,
+	Movement_actions<N>* movement_actions
 ) {
 	if (!actions_array.IsArray()) {
 		throw std::runtime_error("deserialize_action_data_list: expected a JSON array");
@@ -70,14 +83,32 @@ std::vector<ActionData<N>> deserialize_action_data_list(
 	for (const auto& json_action_data : json_actions) {
 		const auto& json_action = json_action_data["action"];
 		const char* const type_str = json_action["type"].GetString();
-		const Action_type action_type = action_type_from_string(type_str);
-		if (action_type == Action_type::depot) {
-			if (std::strcmp(type_str, "depot") == 0) {
-				throw std::runtime_error("deserialize_action_data_list: depot rows in actions are not supported");
-			}
+		Action_type action_type;
+		try {
+			action_type = action_type_from_string(type_str);
+		}
+		catch (const std::invalid_argument&) {
 			throw std::runtime_error(
 				std::string("deserialize_action_data_list: unsupported action type: ") + type_str
 			);
+		}
+		if (action_type == Action_type::depot) {
+			throw std::runtime_error("deserialize_action_data_list: depot rows in actions are not supported");
+		}
+		if (is_movement_action(action_type)) {
+			const auto& json_position = json_action["position"];
+			if (!json_position.IsObject() || !json_position.HasMember("index")) {
+				throw std::runtime_error("deserialize_action_data_list: wait and reroute actions require a position with a node index");
+			}
+			stored_actions.push_back(Stored_action{
+				action_type,
+				0,
+				json_action_data["arrival_time"].GetUint(),
+				json_action_data["departure_time"].GetInt(),
+				json_action["id"].GetUint(),
+				json_position["index"].GetUint()
+			});
+			continue;
 		}
 
 		if (!json_action.HasMember("request_index")) {
@@ -90,7 +121,7 @@ std::vector<ActionData<N>> deserialize_action_data_list(
 			json_action_data["departure_time"].GetInt()
 		});
 	}
-	return build_action_data_list<N>(stored_actions, darp_instance);
+	return build_action_data_list<N>(stored_actions, darp_instance, movement_actions);
 }
 
 inline bool vehicle_plan_json_references_virtual_vehicle(const rapidjson::Value& vehicle_json) {
@@ -191,7 +222,8 @@ P DARP_vehicle_plan<N, P, V>::JSON_deserialize(
 	const rapidjson::Value& plan_data,
 	const DARP_instance<N>& darp_instance,
 	const std::vector<Vehicle<N>>& vehicles,
-	const Virtual_vehicle* virtual_vehicle
+	const Virtual_vehicle* virtual_vehicle,
+	Movement_actions<N>* movement_actions
 ) {
 	const auto& veh_json = plan_data["vehicle"];
 	const V* vehicle = nullptr;
@@ -211,7 +243,8 @@ P DARP_vehicle_plan<N, P, V>::JSON_deserialize(
 		vehicle = &validate_normal_vehicle_plan_reference<N>(veh_json, vehicles);
 	}
 
-	std::vector<ActionData<N>> actions = deserialize_action_data_list<N>(plan_data["actions"], darp_instance);
+	std::vector<ActionData<N>> actions
+		= deserialize_action_data_list<N>(plan_data["actions"], darp_instance, movement_actions);
 	const cost_type cost = plan_data["cost"].GetDouble();
 	const unsigned int departure_time = plan_data["departure_time"].GetUint();
 	const unsigned int arrival_time = plan_data["arrival_time"].GetUint();
@@ -224,7 +257,8 @@ P DARP_vehicle_plan<N, P, V>::HDF_deserialize(
 	std::span<const Action_row> action_rows,
 	const DARP_instance<N>& darp_instance,
 	const std::unordered_map<unsigned, const Vehicle<N>*>& vehicles,
-	const Virtual_vehicle* virtual_vehicle
+	const Virtual_vehicle* virtual_vehicle,
+	Movement_actions<N>* movement_actions
 ) {
 	const V* vehicle = nullptr;
 	if (plan_row.vehicle_index == virtual_vehicle_index) {
@@ -249,11 +283,18 @@ P DARP_vehicle_plan<N, P, V>::HDF_deserialize(
 	std::vector<Stored_action> stored_actions;
 	stored_actions.reserve(action_rows.size());
 	for (const Action_row& action_row : action_rows) {
+		const auto action_type = static_cast<Action_type>(action_row.type);
+		if (is_movement_action(action_type)) {
+			stored_actions.push_back(Stored_action{
+				action_type, 0, action_row.arrival_time, action_row.departure_time, action_row.id, action_row.position
+			});
+			continue;
+		}
 		if (action_row.request_index < 0) {
 			throw std::runtime_error("DARP_vehicle_plan::HDF_deserialize: pickup and drop_off actions require request_index");
 		}
 		stored_actions.push_back(Stored_action{
-			static_cast<Action_type>(action_row.type),
+			action_type,
 			static_cast<unsigned>(action_row.request_index),
 			action_row.arrival_time,
 			action_row.departure_time
@@ -262,7 +303,7 @@ P DARP_vehicle_plan<N, P, V>::HDF_deserialize(
 	return P(
 		*vehicle,
 		plan_row.cost,
-		build_action_data_list<N>(stored_actions, darp_instance),
+		build_action_data_list<N>(stored_actions, darp_instance, movement_actions),
 		plan_row.departure_time,
 		plan_row.arrival_time);
 }
@@ -403,6 +444,8 @@ void DARP_vehicle_plan<N,P,V>::append_hdf_rows(Plan_set_tables& tables) const {
 	for (const ActionData<N>& action_data : this->actions) {
 		const Action<N>& action = action_data.get_action();
 		const auto* service_action = dynamic_cast<const Service_action<N>*>(&action);
+		// a wait or a reroute has no time window and no service: these columns of its row are zero
+		const bool has_window = !is_movement_action(action.get_action_type());
 		tables.actions.push_back(Action_row{
 			static_cast<std::uint32_t>(action_data.get_arrival_time()),
 			static_cast<std::int32_t>(action_data.get_departure_time()),
@@ -410,8 +453,8 @@ void DARP_vehicle_plan<N,P,V>::append_hdf_rows(Plan_set_tables& tables) const {
 			service_action ? static_cast<std::int32_t>(service_action->get_request().get_index()) : -1,
 			static_cast<std::int8_t>(action.get_action_type()),
 			hdf_node_index(action.get_node()),
-			action.get_min_time(),
-			action.get_max_time(),
+			has_window ? action.get_min_time() : 0u,
+			has_window ? action.get_max_time() : 0u,
 			action.get_service_duration()
 		});
 	}
@@ -520,7 +563,7 @@ void DARP_vehicle_plan<N,P,V>::remove_last_action() {
         // pickup map
         pickup_map.erase(dynamic_cast<const Service_action<N>&>(this->actions.back().get_action()).get_request().get_index());
     }
-    else {
+    else if (this->actions.back().get_action().get_action_type() == Action_type::dropoff) {
         --free_capacity;
     }
 
@@ -533,12 +576,15 @@ void DARP_vehicle_plan<N,P,V>::remove_actions(const std::vector<char>& removed) 
 	plan_size_type kept = 0;
 	for(plan_size_type i = 0; i < this->actions.size(); ++i) {
 		const Action_type action_type = this->actions[i].get_action_type();
-		const auto request_index = action_type == Action_type::depot
-			? request_index_type{0}
-			: static_cast<const Service_action<N>&>(this->actions[i].get_action()).get_request().get_index();
+		// only the service actions have a request; the other actions are kept or removed on their own
+		const auto request_index = is_service_action(action_type)
+			? static_cast<const Service_action<N>&>(this->actions[i].get_action()).get_request().get_index()
+			: request_index_type{0};
 		if(removed[i]) {
 			assert(action_type != Action_type::depot && "depot actions cannot be removed");
-			assert(removed[this->actions[i].get_other_action_data_index()] && "pickup and drop-off removed together");
+			assert(
+				(!is_service_action(action_type) || removed[this->actions[i].get_other_action_data_index()])
+				&& "pickup and drop-off removed together");
 			if(action_type == Action_type::pickup) {
 				pickup_map.erase(request_index);
 			}
@@ -644,6 +690,23 @@ unsigned long DARP_vehicle_plan<N, P, V>::get_driving_time() const {
 }
 
 template <typename N, class P, class V>
+unsigned long DARP_vehicle_plan<N, P, V>::get_service_time() const {
+	unsigned long total = 0;
+	for (const ActionData<N>& action_data : this->actions) {
+		if (is_service_action(action_data.get_action_type())) {
+			total += action_data.get_service_duration();
+		}
+	}
+	return total;
+}
+
+template <typename N, class P, class V>
+unsigned long DARP_vehicle_plan<N, P, V>::get_waiting_time() const {
+	const unsigned long total_route_time = this->get_arrival_time() - this->get_departure_time();
+	return total_route_time - get_driving_time() - get_service_time();
+}
+
+template <typename N, class P, class V>
 unsigned long DARP_vehicle_plan<N, P, V>::get_ride_time() const {
 	unsigned long total = 0;
 	for (const ActionData<N>& action_data : this->actions) {
@@ -745,16 +808,31 @@ bool DARP_vehicle_plan<N, P, V>::full_check(
 			throw std::runtime_error("Arrival time does not match travel time");
 		}
 
-		// waiting to min time
-		if(time < action.get_min_time()){
-			time = action.get_min_time();
-		}
-
-		time += action.get_service_duration();
-
 		// departure time check
-		if(!skip_time_check && time != static_cast<unsigned>(action.get_departure_time())) {
-			throw std::runtime_error("Departure time does not match the computed departure time");
+		const auto departure = static_cast<unsigned>(action.get_departure_time());
+		if(action.get_action_type() == Action_type::reroute) {
+			// the vehicle only passes the node
+			if(!skip_time_check && departure != time) {
+				throw std::runtime_error("A reroute action has to be left at its arrival time");
+			}
+		}
+		else if(action.get_action_type() == Action_type::wait) {
+			if(!skip_time_check && departure < time) {
+				throw std::runtime_error("A wait action is left before its arrival time");
+			}
+		}
+		else {
+			// waiting to min time
+			if(time < action.get_min_time()){
+				time = action.get_min_time();
+			}
+
+			time += action.get_service_duration();
+
+			// the service can start later than at the earliest time (e.g., a pickup delayed for the max ride time)
+			if(!skip_time_check && departure < time) {
+				throw std::runtime_error("Departure time is earlier than the earliest end of the service");
+			}
 		}
 
 		time = action.get_departure_time();
@@ -894,7 +972,8 @@ void deserialize_vehicle_plans_from_json_array(
 	const DARP_instance<N>& darp_instance,
 	const std::vector<Vehicle<N>>& vehicles,
 	const Virtual_vehicle* virtual_vehicle,
-	std::vector<P>& plans_out
+	std::vector<P>& plans_out,
+	Movement_actions<N>* movement_actions
 ) {
 	if (!plans_array.IsArray()) {
 		throw std::runtime_error("deserialize_vehicle_plans_from_json_array: expected a JSON array");
@@ -904,7 +983,7 @@ void deserialize_vehicle_plans_from_json_array(
 	plans_out.clear();
 	plans_out.reserve(arr.Size());
 	for (const auto& plan_data : arr) {
-		plans_out.push_back(P::JSON_deserialize(plan_data, darp_instance, vehicles, virtual_vehicle));
+		plans_out.push_back(P::JSON_deserialize(plan_data, darp_instance, vehicles, virtual_vehicle, movement_actions));
 	}
 }
 
@@ -913,7 +992,8 @@ std::vector<P> plans_from_hdf_tables(
 	const Plan_set_tables& tables,
 	const DARP_instance<N>& darp_instance,
 	const std::vector<Vehicle<N>>& vehicles,
-	const Virtual_vehicle* virtual_vehicle
+	const Virtual_vehicle* virtual_vehicle,
+	Movement_actions<N>* movement_actions
 ) {
 	if (tables.virtual_vehicle.has_value() && virtual_vehicle != nullptr) {
 		const Virtual_vehicle_row& stored = *tables.virtual_vehicle;
@@ -940,7 +1020,8 @@ std::vector<P> plans_from_hdf_tables(
 			action_rows.subspan(first_action, plan_row.action_count),
 			darp_instance,
 			vehicles_by_index,
-			virtual_vehicle));
+			virtual_vehicle,
+			movement_actions));
 		first_action += plan_row.action_count;
 	}
 	return plans;
@@ -951,10 +1032,12 @@ std::vector<P> load_plans(
 	const std::filesystem::path& file_path,
 	const DARP_instance<N>& darp_instance,
 	const std::vector<Vehicle<N>>& vehicles,
-	const Virtual_vehicle* virtual_vehicle
+	const Virtual_vehicle* virtual_vehicle,
+	Movement_actions<N>* movement_actions
 ) {
 	if (is_hdf_path(file_path)) {
-		return plans_from_hdf_tables<N, P>(read_plans_hdf(file_path), darp_instance, vehicles, virtual_vehicle);
+		return plans_from_hdf_tables<N, P>(
+			read_plans_hdf(file_path), darp_instance, vehicles, virtual_vehicle, movement_actions);
 	}
 
 	const rapidjson::Document document = load_json_to_dom(file_path.string());
@@ -962,6 +1045,7 @@ std::vector<P> load_plans(
 		throw std::runtime_error("The plans file " + file_path.string() + " is not a valid JSON");
 	}
 	std::vector<P> plans;
-	deserialize_vehicle_plans_from_json_array<N, P>(document, darp_instance, vehicles, virtual_vehicle, plans);
+	deserialize_vehicle_plans_from_json_array<N, P>(
+		document, darp_instance, vehicles, virtual_vehicle, plans, movement_actions);
 	return plans;
 }

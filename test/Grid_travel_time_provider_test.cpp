@@ -67,13 +67,18 @@ TEST(GridTravelTimeProvider, get_vehicle_location_info) {
 	EXPECT_EQ(loc0.get_vertex_index(), 0u);
 	EXPECT_EQ(t0, 0);
 
-	// After full travel: at end, time 40
+	// After full travel: at end, nothing remains
 	auto [loc_end, t_end] = provider.get_vehicle_location_info(last, next, 40);
 	EXPECT_EQ(loc_end.get_vertex_index(), 8u);
-	EXPECT_EQ(t_end, 40u);
+	EXPECT_EQ(t_end, 0u);
 
 	// Mid-way: after 20 (2 steps), path 0->1->2 then column; step 0=(0,0), 1=(1,0), 2=(2,0)
 	auto [loc_mid, t_mid] = provider.get_vehicle_location_info(last, next, 20);
 	EXPECT_EQ(loc_mid.get_vertex_index(), 6u);  // (2,0) = 2*3+0
-	EXPECT_EQ(t_mid, 20u);
+	EXPECT_EQ(t_mid, 0u);
+
+	// Between two vertices: after 25, the next vertex is step 3 = (2,1), reached in 5
+	auto [loc_between, t_between] = provider.get_vehicle_location_info(last, next, 25);
+	EXPECT_EQ(loc_between.get_vertex_index(), 7u);  // (2,1) = 2*3+1
+	EXPECT_EQ(t_between, 5u);
 }

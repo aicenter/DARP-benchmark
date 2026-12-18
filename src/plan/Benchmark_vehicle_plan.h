@@ -47,7 +47,14 @@ public:
 
 	[[nodiscard]] virtual cost_type get_cost() const = 0;
 
+	/** Time the vehicle drives: the plan duration without the time between the arrival and the departure of its actions. */
 	[[nodiscard]] virtual unsigned long get_driving_time() const = 0;
+
+	/** Total service duration of the service actions of the plan. */
+	[[nodiscard]] virtual unsigned long get_service_time() const = 0;
+
+	/** Time the vehicle stands without serving: the plan duration without the driving and the service time. */
+	[[nodiscard]] virtual unsigned long get_waiting_time() const = 0;
 
 	[[nodiscard]] virtual unsigned long get_ride_time() const = 0;
 

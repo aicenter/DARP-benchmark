@@ -30,6 +30,16 @@ typename DARP_benchmark_solver<N>::solution_impl_ret_val Worst_removal_solver<N>
 	else {
 		spdlog::info("Worst removal: loading the initial solution from {}", initial_solution_path.string());
 		const auto initial_solution = load_solution(initial_solution_path, *this->darp_instance);
+		// the removal re-times the plans from the travel times, so recorded waits and reroutes would lose their meaning
+		for(const auto& plan: initial_solution.get_plans()) {
+			for(const ActionData<N>& action: plan.get_actions()) {
+				if(is_movement_action(action.get_action_type())) {
+					throw std::runtime_error(
+						"Worst removal: the initial solution " + initial_solution_path.string()
+						+ " has wait or reroute actions, which are not supported");
+				}
+			}
+		}
 		plans = initial_solution.get_plans();
 		dropped_requests = initial_solution.get_dropped_requests();
 	}

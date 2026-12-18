@@ -38,6 +38,7 @@
 
 #include "Benchmark_vehicle_plan.h"
 #include "Plan_hdf.h"
+#include "Movement_actions.h"
 #include "../inout.h"
 #include "../serialization.h"
 #include "../Vehicle.h"
@@ -123,7 +124,8 @@ public:
 		const rapidjson::Value& plan_data,
 		const DARP_instance<N>& darp_instance,
 		const std::vector<Vehicle<N>>& vehicles,
-		const Virtual_vehicle* virtual_vehicle = nullptr);
+		const Virtual_vehicle* virtual_vehicle = nullptr,
+		Movement_actions<N>* movement_actions = nullptr);
 
 	/**
 	 * @brief Builds the plan from its row of the plan table of the HDF format and its rows of the action table.
@@ -135,7 +137,8 @@ public:
 		std::span<const Action_row> action_rows,
 		const DARP_instance<N>& darp_instance,
 		const std::unordered_map<unsigned, const Vehicle<N>*>& vehicles,
-		const Virtual_vehicle* virtual_vehicle = nullptr);
+		const Virtual_vehicle* virtual_vehicle = nullptr,
+		Movement_actions<N>* movement_actions = nullptr);
 
 	DARP_vehicle_plan(const DARP_vehicle_plan& other) = default;
 	DARP_vehicle_plan(DARP_vehicle_plan&& other) noexcept = default;
@@ -294,6 +297,10 @@ public:
 
 	[[nodiscard]] unsigned long get_driving_time() const override;
 
+	[[nodiscard]] unsigned long get_service_time() const override;
+
+	[[nodiscard]] unsigned long get_waiting_time() const override;
+
 	[[nodiscard]] unsigned long get_ride_time() const override;
 
 	[[nodiscard]] unsigned long get_passenger_delay() const override;
@@ -351,31 +358,43 @@ public:
 };
 
 /**
- * Action of a stored plan, in the form common to the JSON and HDF formats: the action itself is resolved from the
- * instance requests by the request index and the type.
+ * Action of a stored plan, in the form common to the JSON and HDF formats. A service action is resolved from the
+ * instance requests by the request index and the type; a wait or a reroute is created from its id and node index.
  */
 struct Stored_action {
 	Action_type type;
+	/** Request of a service action; unused for the other types. */
 	unsigned request_index;
 	time_type arrival_time;
 	int departure_time;
+	/** Id of a wait or a reroute; unused for the service actions (their ids are given by the instance). */
+	unsigned id{0};
+	/** Node index of a wait or a reroute; unused for the service actions. */
+	unsigned node_index{0};
 };
 
-/** Builds the action data of a plan from its stored actions, linking the pickups with their drop-offs. */
+/**
+ * Builds the action data of a plan from its stored actions, linking the pickups with their drop-offs. The waits and
+ * the reroutes are created in \p movement_actions, which has to outlive the plan; without it, such actions are
+ * refused.
+ */
 template <typename N>
 [[nodiscard]] std::vector<ActionData<N>> build_action_data_list(
 	std::span<const Stored_action> stored_actions,
-	const DARP_instance<N>& darp_instance);
+	const DARP_instance<N>& darp_instance,
+	Movement_actions<N>* movement_actions = nullptr);
 
 /**
  * Deserializes a JSON array of action data objects (same shape as plan \c "actions"). Actions are resolved from
  * the instance requests by \c request_index and \c type.
- * Used by \c DARP_vehicle_plan::JSON_deserialize and by loaders of standalone action data lists.
+ * Used by \c DARP_vehicle_plan::JSON_deserialize and by loaders of standalone action data lists. For
+ * \p movement_actions, see build_action_data_list.
  */
 template <typename N>
 [[nodiscard]] std::vector<ActionData<N>> deserialize_action_data_list(
 	const rapidjson::Value& actions_array,
-	const DARP_instance<N>& darp_instance);
+	const DARP_instance<N>& darp_instance,
+	Movement_actions<N>* movement_actions = nullptr);
 
 /**
  * Deserializes a JSON array of plan objects (same shape as solution \c "plans").
@@ -388,7 +407,8 @@ void deserialize_vehicle_plans_from_json_array(
 	const DARP_instance<N>& darp_instance,
 	const std::vector<Vehicle<N>>& vehicles,
 	const Virtual_vehicle* virtual_vehicle,
-	std::vector<P>& plans_out);
+	std::vector<P>& plans_out,
+	Movement_actions<N>* movement_actions = nullptr);
 
 /**
  * Builds the plans from the tables of the HDF format (see Plan_set_tables). Vehicles are resolved against
@@ -399,16 +419,20 @@ template <typename N, Benchmark_plan P>
 	const Plan_set_tables& tables,
 	const DARP_instance<N>& darp_instance,
 	const std::vector<Vehicle<N>>& vehicles,
-	const Virtual_vehicle* virtual_vehicle);
+	const Virtual_vehicle* virtual_vehicle,
+	Movement_actions<N>* movement_actions = nullptr);
 
 /**
  * @brief Loads a list of plans written by export_plans; the format is given by the extension of \p file_path.
+ * Plans with wait or reroute actions need \p movement_actions: it becomes the owner of these actions, so the caller
+ * has to keep it as long as the plans (see Movement_actions).
  */
 template <typename N, Benchmark_plan P>
 [[nodiscard]] std::vector<P> load_plans(
 	const std::filesystem::path& file_path,
 	const DARP_instance<N>& darp_instance,
 	const std::vector<Vehicle<N>>& vehicles,
-	const Virtual_vehicle* virtual_vehicle);
+	const Virtual_vehicle* virtual_vehicle,
+	Movement_actions<N>* movement_actions = nullptr);
 
 #include "VehiclePlan.tpp"

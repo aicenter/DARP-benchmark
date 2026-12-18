@@ -201,6 +201,10 @@ public:
 
 	[[nodiscard]] virtual unsigned long get_total_driving_time() const { return 0; }
 
+	[[nodiscard]] virtual unsigned long get_total_service_time() const { return 0; }
+
+	[[nodiscard]] virtual unsigned long get_total_waiting_time() const { return 0; }
+
 	[[nodiscard]] virtual unsigned long get_plan_count() const { return 0; }
 
     [[nodiscard]] const std::vector<const Request<N>*> &get_dropped_requests() const {
@@ -306,7 +310,8 @@ public:
 		cost_type cost,
 		std::vector<const Request<N>*>&& dropped_requests,
 		std::optional<Virtual_vehicle>&& virtual_vehicle_backing_par,
-		std::optional<std::vector<Vehicle<N>>>&& fleet_sizing_vehicle_backing_par
+		std::optional<std::vector<Vehicle<N>>>&& fleet_sizing_vehicle_backing_par,
+		std::shared_ptr<Movement_actions<N>> movement_actions_par = nullptr
 	);
 
 	/**
@@ -335,7 +340,23 @@ public:
 
 	[[nodiscard]] unsigned long get_total_driving_time() const override;
 
+	[[nodiscard]] unsigned long get_total_service_time() const override;
+
+	[[nodiscard]] unsigned long get_total_waiting_time() const override;
+
 	[[nodiscard]] unsigned long get_plan_count() const override;
+
+	/**
+	 * @brief Makes the solution the (shared) owner of the wait and reroute actions its plans refer to. Has to be
+	 * called by whoever builds a solution from plans with such actions; copies of the solution share the owner.
+	 */
+	void set_movement_actions(std::shared_ptr<Movement_actions<N>> movement_actions_par) {
+		movement_actions = std::move(movement_actions_par);
+	}
+
+	[[nodiscard]] const std::shared_ptr<Movement_actions<N>>& get_movement_actions() const noexcept {
+		return movement_actions;
+	}
 
     unsigned int get_non_empty_plan_count();
 
@@ -361,6 +382,8 @@ protected:
 	 * plans share this object). Declared before plans so plans are destroyed first.
 	 */
 	std::optional<Virtual_vehicle> virtual_vehicle_backing{};
+	/** Owner of the wait and reroute actions of the plans (see Movement_actions); empty if there are none. */
+	std::shared_ptr<Movement_actions<N>> movement_actions{};
 	std::vector<P> plans;
 
 	/**

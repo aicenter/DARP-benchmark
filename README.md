@@ -290,6 +290,8 @@ In DARP, we the vehicle sometimes needs to wait to satisfy the time window const
 - departure time of the vehicle/plan is the latest possible so that the vehicle can make it to the min time of the first action (plan departure = first action arrival time - travle time to first action)
 - all other times are minimized to minimize the passenger delay, even if it causes more waiting for the vehicle.
 
+With this strategy, the vehicle waits inside an action, between its arrival and the start of the service. A vehicle that stands anywhere else (e.g., an idle vehicle of the rolling horizon methods) has a `wait` action in its plan, so the time between two actions is always the travel time; see "Plan actions and the time of a plan" in [doc/SPECIFICATION.md](doc/SPECIFICATION.md).
+
 
 
 # Tests
